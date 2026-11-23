@@ -63,6 +63,11 @@ static volatile int g_stage_no = 0;
 static void stage(const char *s) { g_stage = s; g_stage_no++; klog("-- %s", s); }
 
 static void *watchdog(void *) {
+	// the timer test's SIGVTALRM would cut sleep_ms() short (run 3: false "HUNG" after 0.25 s)
+	sigset_t ss;
+	sigemptyset(&ss);
+	sigaddset(&ss, SIGVTALRM);
+	pthread_sigmask(SIG_BLOCK, &ss, nullptr);
 	int last = -1, same = 0;
 	for (;;) {
 		sleep_ms(1000);
@@ -274,6 +279,43 @@ klog("DONE fails=#{$fails}")
 $fails
 )RUBY";
 
+static VALUE describe_exc(VALUE err) {
+	VALUE msg = rb_funcall(err, rb_intern("message"), 0);
+	VALUE bt = rb_funcall(err, rb_intern("backtrace"), 0);
+	VALUE s = rb_str_dup(rb_obj_as_string(msg));
+	if (!NIL_P(bt)) {
+		rb_str_cat_cstr(s, " | backtrace: ");
+		rb_str_append(s, rb_funcall(bt, rb_intern("join"), 1, rb_str_new_cstr(" <- ")));
+	}
+	return s;
+}
+
+// stderr -> klog, so Ruby's warnings (rb_warn, e.g. "timer_create failed") are visible
+static int g_err_pipe[2] = {-1, -1};
+static void *stderr_pump(void *) {
+	char line[512];
+	size_t n = 0;
+	char c;
+	while (read(g_err_pipe[0], &c, 1) == 1) {
+		if (c == '\n' || n == sizeof(line) - 1) {
+			line[n] = 0;
+			klog("stderr: %s", line);
+			n = 0;
+		} else {
+			line[n++] = c;
+		}
+	}
+	return nullptr;
+}
+static void capture_stderr() {
+	if (pipe(g_err_pipe) != 0) { klog("stderr capture: pipe failed errno=%d", errno); return; }
+	if (dup2(g_err_pipe[1], 2) < 0) { klog("stderr capture: dup2 failed errno=%d", errno); return; }
+	setvbuf(stderr, nullptr, _IONBF, 0);
+	pthread_t t;
+	pthread_create(&t, nullptr, stderr_pump, nullptr);
+	fprintf(stderr, "stderr capture ok\n");
+}
+
 static void *ruby_thread(void *) {
 	int argc = 1;
 	char arg0[] = "rubytest";
@@ -282,8 +324,23 @@ static void *ruby_thread(void *) {
 	ruby_sysinit(&argc, &argv);
 	{
 		RUBY_INIT_STACK;
-		ruby_init();
-		klog("ruby_init done");
+		// not ruby_init(): on failure it calls exit(), which libkernel answers with SIGSYS (run 3)
+		int st = ruby_setup();
+		if (st) {
+			klog("ruby_setup FAILED, tag state=%d", st);
+			VALUE err = rb_errinfo();
+			if (NIL_P(err)) {
+				klog("  (no errinfo)");
+			} else {
+				klog("  class: %s", rb_obj_classname(err));
+				int s2 = 0;
+				VALUE m = rb_protect(describe_exc, err, &s2);
+				klog("  %s", s2 ? "(describing the exception raised again)" : StringValueCStr(m));
+			}
+			notify("RUBYTEST 3/3: ruby_setup FAILED (see klog)");
+			return nullptr;
+		}
+		klog("ruby_setup done");
 		ruby_init_loadpath();
 		ruby_script("rubytest");
 		rb_define_global_function("klog", RUBY_METHOD_FUNC(rb_klog), 1);
@@ -307,6 +364,7 @@ static void *ruby_thread(void *) {
 
 int main() {
 	notify("RUBYTEST 1/3: started (capture klog on port 3232)");
+	capture_stderr();
 	test_clocks();
 	{
 		char buf[128];

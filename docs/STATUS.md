@@ -13,10 +13,10 @@ Last update: 2026-11-23 (session 2, after run 2)
   Desktop\ps4-builds\phase4\IV0001-RBTS00001_00-MKXPZRUBYTEST000.pkg ("mkxp-z Ruby Test").
 
 ## Waiting on the user
-Run 3 of rubytest (same pkg path, rebuilt): checks the clock-ID fix (compat/clock_ids.c, ld --wrap).
-Expected: "2/3: clocks ALL OK, starting Ruby" then "3/3: Ruby script ALL OK". A watchdog notifies
-"HUNG in '<test>'" after 5 s. Run 3 output starts after line 1879 of ~/ps4/logs/klog-rubytest.txt.
-History: run 1 crashed (ruby_vsnprintf before ruby_init, fixed); run 2 confirmed the wrong clock IDs.
+Run 4 of rubytest (same pkg path). Clocks are fixed and verified (run 3: ALL OK). Run 3 then died in
+ruby_init (ruby_setup failed -> exit -> SIGSYS). Run 4 logs the exception ("ruby_setup FAILED" + class/
+message/backtrace) and Ruby's stderr ("stderr: ..."). Output starts after line 2747 of
+~/ps4/logs/klog-rubytest.txt.
 
 ## Next
 1. Read run 3's klog (lines "<RBTEST> PASS/FAIL ..."). Clock IDs: confirmed wrong, fixed with

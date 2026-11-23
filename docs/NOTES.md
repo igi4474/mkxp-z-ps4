@@ -193,3 +193,15 @@ MONOTONIC_PRECISE 11, MONOTONIC_FAST 12, THREAD_CPUTIME_ID 14, PROCESS_CPUTIME_I
 BOOTTIME -> 5, *_COARSE -> the _FAST ones). That fixes every caller including libkernel-direct ones,
 but timer_create (FreeBSD sigevent + SIGEV_* values) and __clock_nanosleep (honour clk/TIMER_ABSTIME)
 still need source patches in musl. Check that PS4's kernel supports 14/15 first (run 3 logs id 14).
+
+## 2026-11-23 session 2: rubytest run 3 -> clocks ALL OK on hardware; ruby_init fails
+All 17 clock checks PASS with compat/clock_ids.c: REALTIME/MONOTONIC(_RAW/_COARSE)/BOOTTIME advance 0.200 s
+over a 200 ms sleep, CPU clocks don't; steady_clock 0.201 s; condvars on clocks -1/0/1 time out after
+0.200 s and getclock maps back; clock_nanosleep relative + TIMER_ABSTIME 0.201 s; timer_create(MONOTONIC,
+SIGEV_SIGNAL, SIGVTALRM) delivers 10 ticks / 0.5 s. libkernel supports FreeBSD id 14 (THREAD_CPUTIME_ID).
+(The watchdog's "HUNG" notification was a false alarm: SIGVTALRM cut its sleeps short; now blocked there.)
+Then SIGSYS in the Ruby thread: ruby_init() -> ruby_setup() returned nonzero -> exit(1) -> _exit, and
+libkernel kills apps that call the exit syscall with SIGSYS. Lessons: (1) an exception is raised during
+rb_call_inits/ruby_prog_init, not printed (ruby_debug off, stderr goes nowhere); (2) mkxp-z must never
+reach exit()/_exit: route Ruby's exit paths to sceSystemServiceLoadExec("EXIT"). Run 4 calls ruby_setup()
+itself, logs errinfo (class/message/backtrace) and pipes stderr into klog. Run 4 starts after klog line 2747.
