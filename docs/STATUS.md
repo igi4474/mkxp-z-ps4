@@ -1,6 +1,6 @@
 # Status / handoff (update at every save)
 
-Last update: 2026-11-23 (session 2)
+Last update: 2026-11-23 (session 2, after run 2)
 
 ## Done
 - Phase 1: easyrpg-ps4 toolchain reproduced in WSL; smoke test + EasyRPG confirmed on PS4 (klog).
@@ -13,19 +13,15 @@ Last update: 2026-11-23 (session 2)
   Desktop\ps4-builds\phase4\IV0001-RBTS00001_00-MKXPZRUBYTEST000.pkg ("mkxp-z Ruby Test").
 
 ## Waiting on the user
-Session 2: run 1 crashed after 1/3 (ruby_vsnprintf before ruby_init, see NOTES); fixed, pkg rebuilt
-(same name/path). Run 2 output is appended to klog-rubytest.txt after line 1053.
-Install + launch the rubytest package with klog capture running. Expected notifications:
-"RUBYTEST 1/3: started", "2/3: clock tests done, starting Ruby", "3/3: Ruby script ALL OK" (or N FAILED).
-Session 1 left a klog capture writing to ~/ps4/logs/klog-rubytest.txt (it ends with the session).
-If it's missing/empty, restart capture: tools/klog.sh YOUR_PS4_IP ~/ps4/logs/klog-rubytest.txt
-Look for lines "<RBTEST> ...".
+Run 3 of rubytest (same pkg path, rebuilt): checks the clock-ID fix (compat/clock_ids.c, ld --wrap).
+Expected: "2/3: clocks ALL OK, starting Ruby" then "3/3: Ruby script ALL OK". A watchdog notifies
+"HUNG in '<test>'" after 5 s. Run 3 output starts after line 1879 of ~/ps4/logs/klog-rubytest.txt.
+History: run 1 crashed (ruby_vsnprintf before ruby_init, fixed); run 2 confirmed the wrong clock IDs.
 
 ## Next
-1. Read the rubytest klog. Key question: clock IDs (musl CLOCK_MONOTONIC=1 = Linux value; libkernel
-   is FreeBSD: 1 = CLOCK_VIRTUAL, 4 = MONOTONIC). If confirmed wrong: fix (header values or
-   ps4compat wrappers) and rebuild everything that uses clock_gettime / condattr_setclock /
-   std::chrono::steady_clock (libc++, OpenAL Soft, Ruby). See NOTES "OPEN QUESTION".
+1. Read run 3's klog (lines "<RBTEST> PASS/FAIL ..."). Clock IDs: confirmed wrong, fixed with
+   --wrap (every final link must use pkg-config ps4compat, incl. mkxp-z's meson link). Proper
+   header fix for upstream is written up in NOTES.
 2. Fix any Ruby FAILs, then Phase 5: meson cross file + build mkxp-z (window/clear-color test, then
    RGSS boot), Piglet with modules from /data/mkxp-z/modules/ (SDL_HINT_PS4_PIGLET_MODULES_PATH).
 

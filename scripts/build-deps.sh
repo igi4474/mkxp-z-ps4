@@ -112,11 +112,8 @@ sed -i 's/^Libs.private: -pthread -ldl /Libs.private: -lpthread /' "$P/lib/pkgco
 sed -i 's/-lstdc++/-lc++/' "$P/lib/pkgconfig/uchardet.pc"
 ln -sf libpng.a "$P/lib/libpng18.a"
 
-echo ">>> ps4compat (shims for musl/libkernel mismatches, see docs/NOTES.md)"
-mkdir -p "$LOG/ps4compat" && rm -f "$LOG/ps4compat"/*.o
-for f in "$HERE"/compat/*.c; do $CC $CFLAGS -Wall -Werror -c "$f" -o "$LOG/ps4compat/$(basename "${f%.c}").o"; done
-rm -f "$P/lib/libps4compat.a" && $AR rcs "$P/lib/libps4compat.a" "$LOG"/ps4compat/*.o
-pc ps4compat 1 "" "-lps4compat"   # final link also needs -u __cxa_thread_atexit_impl (weak refs never pull archive members)
+echo ">>> ps4compat"
+"$HERE/scripts/build-compat.sh"
 sed -i '/-lps4compat/!s/^Libs: -L${libdir} -lopenal *$/Libs: -L${libdir} -lopenal -lps4compat/' "$P/lib/pkgconfig/openal.pc"
 
 echo "mkxp-z dependencies ready in $P"

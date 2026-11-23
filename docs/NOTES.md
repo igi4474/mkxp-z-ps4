@@ -142,7 +142,7 @@ used to check the upload; compare the sizes in the FTP listing instead. Download
   continuation, coverage, date, digest/*, etc, fcntl, fiddle, io/nonblock, json, monitor, nkf,
   objspace, pathname, psych, racc/cparse, rbconfig/sizeof, ripper, stringio, strscan, zlib.
 
-### OPEN QUESTION (to test on hardware): clock IDs
+### ANSWERED (run 2, see below): clock IDs
 musl's <time.h> defines CLOCK_MONOTONIC = 1 (Linux value). On PS4 musl doesn't implement
 clock_gettime (src/time/clock_gettime.c is #ifndef PS4), so calls go to libkernel, whose IDs are
 FreeBSD's: 1 = CLOCK_VIRTUAL, 4 = CLOCK_MONOTONIC. Same for pthread_condattr_setclock (libkernel).
@@ -159,3 +159,37 @@ with %f before ruby_init() in a TU that includes ruby.h without RUBY_DONT_SUBST.
 Symbolizing PS4 crash addresses: eboot is ET_DYN at base 0, loaded at 0x400000 -> subtract 0x400000
 and run llvm-symbolizer --obj=build/<elf> on the unstripped ELF.
 Result of run 1: compile-time CLOCK_REALTIME=0 CLOCK_MONOTONIC=1 (musl values, as expected).
+
+## 2026-11-23 session 2: rubytest run 2 -> clock IDs CONFIRMED WRONG
+Hung (black screen after "1/3") in the condvar test with pthread_condattr_setclock(1): FreeBSD clock 1 is
+CLOCK_VIRTUAL (user CPU time), which doesn't advance while the thread waits. Measured via libkernel:
+id 0 = epoch time, 1 = 0.001 s (CPU), 2 = 1.29 s (CLOCK_PROF), 4 = 57179 s (uptime = real MONOTONIC),
+5 = UPTIME. std::chrono::steady_clock count = 1003000 ns and did not advance across a 200 ms sleep.
+(Run 2's "delta" column was a test bug: sceKernelClockGettime overwrote the first sample.)
+
+Fix (now): compat/clock_ids.c + ld --wrap flags in ps4compat.pc (scripts/build-compat.sh):
+clock_gettime, clock_getres, clock_settime, pthread_condattr_setclock (Linux -> FreeBSD IDs),
+pthread_condattr_getclock (maps back), clock_nanosleep and timer_create (replaced, see below).
+Coverage audit: every static archive (libc.a, libc++.a, all usr/lib deps, Ruby + exts) references only
+the plain names (musl's clock_gettime is compiled out on PS4, so no __clock_gettime alias exists);
+*clockwait / clocklock variants exist in neither musl nor libkernel; the timed waits follow the condattr
+clock. Verified in the linked rubytest ELF: all callers (libc++ steady/system_clock, musl clock/time/
+__randname, Ruby hrtime/GC/Process.clock_gettime/timer thread/Init_native_thread) go through __wrap_*.
+Not covered (unused): clock_getcpuclockid (musl encodes Linux-style CPU clock IDs; FreeBSD differs).
+Gotcha: CMake caches pkg_check_modules results; after changing a .pc file, delete the build dir.
+
+Two more musl PS4 bugs found while auditing (fixed in the wrappers):
+- timer_create: builds a Linux-layout ksigevent (value, signo, notify) with Linux SIGEV_* values
+  (SIGNAL=0, NONE=1) for libkernel's FreeBSD ktimer_create (notify, signo, value; NONE=0, SIGNAL=1).
+  Ruby's UBF timer (timer_create(CLOCK_MONOTONIC, SIGEV_SIGNAL, SIGVTALRM)) hit this.
+- __clock_nanosleep ignores clk and TIMER_ABSTIME (always a relative nanosleep): an absolute
+  MONOTONIC deadline would sleep for the whole uptime. musl's own nanosleep/thrd_sleep use
+  REALTIME + relative, which is fine (and they call __clock_nanosleep, which --wrap doesn't catch).
+
+PROPER FIX (for upstream PacBrew musl; not done because it means rebuilding the toolchain, i.e. musl and
+libc++, then Ruby and all deps): set the CLOCK_* values in musl's PS4 <time.h> to FreeBSD's numbers
+(REALTIME 0, VIRTUAL 1, PROF 2, MONOTONIC 4, UPTIME 5, REALTIME_PRECISE 9, REALTIME_FAST 10,
+MONOTONIC_PRECISE 11, MONOTONIC_FAST 12, THREAD_CPUTIME_ID 14, PROCESS_CPUTIME_ID 15; MONOTONIC_RAW -> 4,
+BOOTTIME -> 5, *_COARSE -> the _FAST ones). That fixes every caller including libkernel-direct ones,
+but timer_create (FreeBSD sigevent + SIGEV_* values) and __clock_nanosleep (honour clk/TIMER_ABSTIME)
+still need source patches in musl. Check that PS4's kernel supports 14/15 first (run 3 logs id 14).

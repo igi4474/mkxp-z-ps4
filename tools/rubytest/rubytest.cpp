@@ -1,7 +1,7 @@
 // PS4 hardware test for phase 4 (embedded Ruby). Output: klog lines "<RBTEST> ...", plus a few
 // on-screen notifications. Two parts:
-//  1. clock IDs: musl's <time.h> says CLOCK_MONOTONIC = 1 (Linux), libkernel implements the calls
-//     with FreeBSD IDs (1 = CLOCK_VIRTUAL, 4 = CLOCK_MONOTONIC). Measure what each ID does.
+//  1. clocks: musl's <time.h> has Linux IDs, libkernel FreeBSD ones; compat/clock_ids.c remaps
+//     them (ld --wrap). Checks every clock API mkxp-z's dependencies use.
 //  2. Ruby 3.1 boots and runs a script covering what RGSS needs.
 #include <chrono>
 #include <cerrno>
@@ -9,6 +9,7 @@
 #include <cstring>
 #include <string>
 #include <pthread.h>
+#include <signal.h>
 #include <time.h>
 #include <unistd.h>
 #include <orbis/libkernel.h>
@@ -52,50 +53,168 @@ static void sleep_ms(int ms) {
 }
 
 // ------------------------------------------------------------------------- part 1: clocks
-static void test_clocks() {
-	klog("compile-time CLOCK_REALTIME=%d CLOCK_MONOTONIC=%d", (int)CLOCK_REALTIME, (int)CLOCK_MONOTONIC);
-	for (int id : {0, 1, 2, 4, 5}) {
-		timespec a{}, b{};
-		errno = 0;
-		int ra = clock_gettime(id, &a);
-		int ea = errno;
-		sleep_ms(200);
-		int rb = clock_gettime(id, &b);
-		int sa = kernelClockGettime(id, &a);
-		klog("clock_gettime(%d): rc=%d errno=%d t=%.3f delta_over_200ms_sleep=%.3f | sceKernelClockGettime rc=0x%x",
-		     id, ra, ea, ts_sec(a), (ra == 0 && rb == 0) ? ts_sec(b) - ts_sec(a) : -1.0, sa);
+// Run 2 showed Linux clock IDs reach libkernel's FreeBSD clocks (CLOCK_MONOTONIC=1 = CLOCK_VIRTUAL).
+// compat/clock_ids.c remaps them via ld --wrap; this checks the result. A watchdog thread reports
+// which test hangs instead of leaving a black screen.
+static int g_clock_fails = 0;
+static const char *volatile g_stage = "start";
+static volatile int g_stage_no = 0;
+
+static void stage(const char *s) { g_stage = s; g_stage_no++; klog("-- %s", s); }
+
+static void *watchdog(void *) {
+	int last = -1, same = 0;
+	for (;;) {
+		sleep_ms(1000);
+		if (g_stage_no == last) {
+			if (++same == 5) {
+				char buf[160];
+				snprintf(buf, sizeof(buf), "RUBYTEST: HUNG in '%s' (see klog)", g_stage);
+				klog("%s", buf);
+				notify(buf);
+			}
+		} else {
+			last = g_stage_no;
+			same = 0;
+		}
 	}
+	return nullptr;
+}
+
+static void check(bool ok, const char *what) {
+	klog("%s %s", ok ? "PASS" : "FAIL", what);
+	if (!ok) g_clock_fails++;
+}
+
+static double wall() { // CLOCK_REALTIME is 0 in both numberings
+	timespec t{};
+	clock_gettime(CLOCK_REALTIME, &t);
+	return ts_sec(t);
+}
+
+static volatile int g_ticks = 0;
+static void on_vtalrm(int) { g_ticks++; }
+
+static void test_clocks() {
+	pthread_t wd;
+	pthread_create(&wd, nullptr, watchdog, nullptr);
+	char buf[256];
+
+	struct { int id; const char *name; bool cpu; } clocks[] = {
+		{CLOCK_REALTIME, "REALTIME", false},
+		{CLOCK_MONOTONIC, "MONOTONIC", false},
+		{CLOCK_MONOTONIC_RAW, "MONOTONIC_RAW", false},
+		{CLOCK_MONOTONIC_COARSE, "MONOTONIC_COARSE", false},
+		{CLOCK_REALTIME_COARSE, "REALTIME_COARSE", false},
+		{CLOCK_BOOTTIME, "BOOTTIME", false},
+		{CLOCK_PROCESS_CPUTIME_ID, "PROCESS_CPUTIME_ID", true},
+		{CLOCK_THREAD_CPUTIME_ID, "THREAD_CPUTIME_ID", true},
+	};
+	for (auto &c : clocks) {
+		snprintf(buf, sizeof(buf), "clock_gettime(%s)", c.name);
+		stage(buf);
+		timespec a{}, b{}, res{};
+		int ra = clock_gettime(c.id, &a);
+		sleep_ms(200);
+		int rb = clock_gettime(c.id, &b);
+		int rr = clock_getres(c.id, &res);
+		double d = ts_sec(b) - ts_sec(a);
+		klog("  %s: rc=%d/%d t=%.3f delta=%.3f res=%.9f (rc=%d)", c.name, ra, rb, ts_sec(b), d, ts_sec(res), rr);
+		bool ok = ra == 0 && rb == 0 && (c.cpu ? (d >= 0 && d < 0.1) : (d > 0.15 && d < 0.6));
+		snprintf(buf, sizeof(buf), "%s %s over a 200 ms sleep", c.name, c.cpu ? "barely moves" : "advances ~0.2 s");
+		check(ok, buf);
+	}
+	timespec k{};
+	int rk = kernelClockGettime(14, &k);
+	klog("  raw libkernel FreeBSD id 14 (THREAD_CPUTIME_ID): rc=0x%x t=%.6f", rk, ts_sec(k));
+
+	stage("std::chrono::steady_clock");
 	auto s0 = std::chrono::steady_clock::now();
 	sleep_ms(200);
 	auto s1 = std::chrono::steady_clock::now();
-	klog("std::chrono::steady_clock: delta over 200ms sleep = %.3f s (count=%lld)",
-	     std::chrono::duration<double>(s1 - s0).count(), (long long)s1.time_since_epoch().count());
+	double sd = std::chrono::duration<double>(s1 - s0).count();
+	klog("  steady_clock delta=%.3f s (count=%lld)", sd, (long long)s1.time_since_epoch().count());
+	check(sd > 0.15 && sd < 0.6, "steady_clock advances ~0.2 s over a 200 ms sleep");
 
-	// timed condvar waits: 200 ms timeout, measured with gettimeofday-based Time
-	for (int clk : {-1, 1, 4}) {
+	for (int clk : {-1, (int)CLOCK_REALTIME, (int)CLOCK_MONOTONIC}) {
+		snprintf(buf, sizeof(buf), "pthread_cond_timedwait clock=%d", clk);
+		stage(buf);
 		pthread_condattr_t ca;
 		pthread_condattr_init(&ca);
 		int rs = clk >= 0 ? pthread_condattr_setclock(&ca, clk) : 0;
+		clockid_t got = -99;
+		int rg = pthread_condattr_getclock(&ca, &got);
 		pthread_cond_t cv;
 		pthread_mutex_t mx;
 		pthread_cond_init(&cv, &ca);
 		pthread_mutex_init(&mx, nullptr);
-		timespec now{};
-		clock_gettime(clk >= 0 ? clk : 0, &now);
-		timespec dl = now;
+		timespec dl{};
+		clock_gettime(clk >= 0 ? clk : CLOCK_REALTIME, &dl);
 		dl.tv_nsec += 200000000L;
 		if (dl.tv_nsec >= 1000000000L) { dl.tv_sec++; dl.tv_nsec -= 1000000000L; }
-		auto t0 = std::chrono::system_clock::now();
+		double t0 = wall();
 		pthread_mutex_lock(&mx);
 		int rw = pthread_cond_timedwait(&cv, &mx, &dl);
 		pthread_mutex_unlock(&mx);
-		auto t1 = std::chrono::system_clock::now();
-		klog("condvar clock=%d: setclock rc=%d timedwait rc=%d waited=%.3f s (expect ~0.200)",
-		     clk, rs, rw, std::chrono::duration<double>(t1 - t0).count());
+		double w = wall() - t0;
+		klog("  clock=%d setclock rc=%d getclock rc=%d -> %d, timedwait rc=%d waited=%.3f s", clk, rs, rg, (int)got, rw, w);
+		snprintf(buf, sizeof(buf), "condvar clock=%d times out after ~0.2 s (ETIMEDOUT) and getclock maps back", clk);
+		check(rs == 0 && rw == ETIMEDOUT && w > 0.15 && w < 0.6 && (clk < 0 || (rg == 0 && got == clk)), buf);
 		pthread_cond_destroy(&cv);
 		pthread_mutex_destroy(&mx);
 		pthread_condattr_destroy(&ca);
 	}
+
+	stage("clock_nanosleep MONOTONIC relative + TIMER_ABSTIME");
+	{
+		timespec rel = {0, 200000000L};
+		double t0 = wall();
+		int r1 = clock_nanosleep(CLOCK_MONOTONIC, 0, &rel, nullptr);
+		double w1 = wall() - t0;
+		timespec dl{};
+		clock_gettime(CLOCK_MONOTONIC, &dl);
+		dl.tv_nsec += 200000000L;
+		if (dl.tv_nsec >= 1000000000L) { dl.tv_sec++; dl.tv_nsec -= 1000000000L; }
+		t0 = wall();
+		int r2 = clock_nanosleep(CLOCK_MONOTONIC, TIMER_ABSTIME, &dl, nullptr);
+		double w2 = wall() - t0;
+		klog("  relative rc=%d waited=%.3f, abstime rc=%d waited=%.3f", r1, w1, r2, w2);
+		check(r1 == 0 && w1 > 0.15 && w1 < 0.6, "clock_nanosleep(MONOTONIC, relative 0.2 s)");
+		check(r2 == 0 && w2 > 0.15 && w2 < 0.6, "clock_nanosleep(MONOTONIC, TIMER_ABSTIME now+0.2 s)");
+	}
+
+	stage("timer_create MONOTONIC SIGEV_SIGNAL SIGVTALRM (Ruby's UBF timer)");
+	{
+		struct sigaction sa{};
+		sa.sa_handler = on_vtalrm;
+		sigemptyset(&sa.sa_mask);
+		int rsa = sigaction(SIGVTALRM, &sa, nullptr);
+		struct sigevent sev{};
+		sev.sigev_notify = SIGEV_SIGNAL;
+		sev.sigev_signo = SIGVTALRM;
+		timer_t tid{};
+		errno = 0;
+		int rc = timer_create(CLOCK_MONOTONIC, &sev, &tid);
+		int ec = errno;
+		int rset = -1;
+		if (rc == 0) {
+			itimerspec its{};
+			its.it_value.tv_nsec = 50000000L;
+			its.it_interval.tv_nsec = 50000000L;
+			rset = timer_settime(tid, 0, &its, nullptr);
+			double end = wall() + 0.5;
+			while (wall() < end) sleep_ms(10); // signals interrupt nanosleep; just loop
+			itimerspec off{};
+			timer_settime(tid, 0, &off, nullptr);
+			timer_delete(tid);
+		}
+		klog("  sigaction rc=%d timer_create rc=%d errno=%d timer_settime rc=%d ticks in 0.5 s=%d (expect ~10)",
+		     rsa, rc, ec, rset, (int)g_ticks);
+		check(rc == 0 && rset == 0 && g_ticks >= 5 && g_ticks <= 15, "POSIX timer delivers SIGVTALRM every 50 ms");
+	}
+
+	stage("clock tests finished");
+	klog("CLOCK TESTS: %d failed", g_clock_fails);
 }
 
 // ------------------------------------------------------------------------- part 2: Ruby
@@ -189,7 +308,11 @@ static void *ruby_thread(void *) {
 int main() {
 	notify("RUBYTEST 1/3: started (capture klog on port 3232)");
 	test_clocks();
-	notify("RUBYTEST 2/3: clock tests done, starting Ruby");
+	{
+		char buf[128];
+		snprintf(buf, sizeof(buf), g_clock_fails ? "RUBYTEST 2/3: clocks: %d FAILED (see klog), starting Ruby" : "RUBYTEST 2/3: clocks ALL OK, starting Ruby", g_clock_fails);
+		notify(buf);
+	}
 	// mkxp-z runs RGSS on its own thread too; give it a roomy stack
 	pthread_attr_t at;
 	pthread_attr_init(&at);
