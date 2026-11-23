@@ -78,10 +78,10 @@ log "CHECKS DONE: #{$results.size - fails}/#{$results.size} passed"
 
 def draw_info(bmp, lines)
   bmp.clear
-  bmp.font.size = 18
+  bmp.font.size = 16
   lines.each_with_index do |(text, color), i|
     bmp.font.color = color || Color.new(255, 255, 255)
-    bmp.draw_text(12, i * 21, bmp.width - 24, 21, text)
+    bmp.draw_text(12, i * 18, bmp.width - 24, 18, text)
   end
 end
 
@@ -103,7 +103,7 @@ box.bitmap.fill_rect(8, 8, 24, 24, Color.new(255, 140, 0))
 box.ox = 20
 box.oy = 20
 box.x = W / 2
-box.y = H - 80
+box.y = H - 40
 
 buttons = { A: "Square", B: "Circle", C: "Cross", X: "Triangle", Y: "L3", Z: "R3", L: "L1", R: "R1" }
 quit_hold = 0
@@ -130,6 +130,7 @@ loop do
   end
   box.x = [[box.x, 20].max, W - 20].min
   box.y = [[box.y, 68].max, H - 20].min
+  box.update
 
   if Input.trigger?(:C)
     Audio.se_play("Audio/SE/beep", 80, 100)
@@ -139,7 +140,7 @@ loop do
   if Input.trigger?(:X)
     Graphics.freeze
     box.x = W / 2
-    box.y = H - 80
+    box.y = H - 40
     Graphics.transition(30)
   end
 

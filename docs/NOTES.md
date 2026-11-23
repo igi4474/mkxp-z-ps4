@@ -376,3 +376,18 @@ Shader::init <- XbrzShader <- ShaderSet <- SharedState::initInstance; libkernel 
 13.9 KB (all other shaders <= 3 KB, mostly < 2 KB): Shacc runs out of memory on it. Built with
 -Dextra_shaders=disabled now (xBRZ is the only "extra" shader; also keeps the build GPLv2-only).
 Shader::init logs each program name on PS4 so any further Shacc failure is attributable.
+
+### mkxp-z run 4: FIRST WORKING RUN (klog-mkxp.txt ~2339-)
+All 32 shaders compile with Shacc (xBRZ disabled), path cache OK, Ruby script runs: test game
+22/22 checks PASS (hue/blur/radial blur/stretch_blt/get_pixel/fonts/tone/zoom+angle/wave/flash/blend/
+viewport tone/Plane/Window/snap_to_bitmap/transition/brightness/save+load/SE/BGM/Zlib). On screen (user
+photo): gradient, plane tiling, anti-aliased outlined text, rotating+waving sprite, BGM loops, Cross
+beeps, Triangle transition, d-pad/stick move. 54-56 fps (vsync on). "Primary font not found: VL Gothic"
+-> embedded Liberation fallback (fine).
+Bug: every draw_text line showed the *last* line's text, each clipped to its own width. GLES2 has no
+GL_UNPACK_ROW_LENGTH, so draw_text uploads into the shared scratch TEXFBO and blits from it; Piglet
+does not keep queued draws on the old texture contents when TexSubImage2D overwrites it (desktop GL
+guarantees this). Vertex buffers are fine (lines were at the right y). Fix: glFinish() before every
+TexImage2D/TexSubImage2D on PS4 (TEX::syncBeforeUpload in gl-util.h, the only upload helpers).
+TODO if it costs too much: a ring of scratch textures instead of a full finish.
+Test-script bugs: help line overlapped the square; box.update missing (flash never ran).

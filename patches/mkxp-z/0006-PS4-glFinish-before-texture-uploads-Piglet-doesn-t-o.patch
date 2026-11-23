@@ -1,0 +1,70 @@
+From 6cedbf2f2928bbdb349c72a93644641520caadea Mon Sep 17 00:00:00 2001
+From: igi4474 <igi4474@users.noreply.github.com>
+Date: Mon, 23 Nov 2026 16:58:15 +0100
+Subject: [PATCH 6/6] PS4: glFinish before texture uploads (Piglet doesn't
+ order uploads after queued draws)
+
+---
+ src/display/gl/gl-fun.h  |  2 ++
+ src/display/gl/gl-util.h | 13 +++++++++++++
+ 2 files changed, 15 insertions(+)
+
+diff --git a/src/display/gl/gl-fun.h b/src/display/gl/gl-fun.h
+index efeece91..2df25cfe 100644
+--- a/src/display/gl/gl-fun.h
++++ b/src/display/gl/gl-fun.h
+@@ -26,6 +26,7 @@
+ 
+ /* Etc */
+ typedef GLenum (APIENTRYP _PFNGLGETERRORPROC) (void);
++typedef void (APIENTRYP _PFNGLFINISHPROC) (void);
+ typedef void (APIENTRYP _PFNGLCLEARCOLORPROC) (GLclampf red, GLclampf green, GLclampf blue, GLclampf alpha);
+ typedef void (APIENTRYP _PFNGLCLEARPROC) (GLbitfield mask);
+ typedef const GLubyte * (APIENTRYP _PFNGLGETSTRINGPROC) (GLenum name);
+@@ -114,6 +115,7 @@ typedef void (APIENTRYP _PFNGLRELEASESHADERCOMPILERPROC) (void);
+ #define GL_20_FUN \
+ 	/* Etc */ \
+ 	GL_FUN(GetError, _PFNGLGETERRORPROC) \
++	GL_FUN(Finish, _PFNGLFINISHPROC) \
+ 	GL_FUN(ClearColor, _PFNGLCLEARCOLORPROC) \
+ 	GL_FUN(Clear, _PFNGLCLEARPROC) \
+ 	GL_FUN(GetString, _PFNGLGETSTRINGPROC) \
+diff --git a/src/display/gl/gl-util.h b/src/display/gl/gl-util.h
+index 099edb96..6a03ce0e 100644
+--- a/src/display/gl/gl-util.h
++++ b/src/display/gl/gl-util.h
+@@ -78,18 +78,31 @@ namespace TEX
+ 		bind(ID(0));
+ 	}
+ 
++	/* PS4 Piglet: a texture upload does not wait for queued draws that still sample the old
++	 * contents (every draw_text through the shared scratch texture showed the last line's text,
++	 * run 4), so finish the queue first. */
++	static inline void syncBeforeUpload()
++	{
++#ifdef __PS4__
++		gl.Finish();
++#endif
++	}
++
+ 	static inline void uploadImage(GLsizei width, GLsizei height, const void *data, GLenum format)
+ 	{
++		syncBeforeUpload();
+ 		gl.TexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, width, height, 0, format, GL_UNSIGNED_BYTE, data);
+ 	}
+ 
+ 	static inline void uploadSubImage(GLint x, GLint y, GLsizei width, GLsizei height, const void *data, GLenum format)
+ 	{
++		syncBeforeUpload();
+ 		gl.TexSubImage2D(GL_TEXTURE_2D, 0, x, y, width, height, format, GL_UNSIGNED_BYTE, data);
+ 	}
+ 
+ 	static inline void allocEmpty(GLsizei width, GLsizei height)
+ 	{
++		syncBeforeUpload();
+ 		gl.TexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, width, height, 0, GL_RGBA, GL_UNSIGNED_BYTE, 0);
+ 	}
+ 
+-- 
+2.43.0
+

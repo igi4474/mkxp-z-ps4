@@ -1,7 +1,7 @@
 From e75bbe8616a83ec0ec7106fddcedd8eff7376eb7 Mon Sep 17 00:00:00 2001
 From: igi4474 <igi4474@users.noreply.github.com>
 Date: Mon, 23 Nov 2026 16:36:18 +0100
-Subject: [PATCH 2/5] PS4: entry point (klog, LoadExec exit, Piglet modules),
+Subject: [PATCH 2/6] PS4: entry point (klog, LoadExec exit, Piglet modules),
  1080p window, big RGSS stack, message boxes as notifications
 
 ---
