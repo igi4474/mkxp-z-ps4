@@ -98,6 +98,18 @@ cm sdl2_image "$D/SDL_image" -DSDL2IMAGE_SAMPLES=OFF -DSDL2IMAGE_VENDORED=OFF -D
   -DSDL2IMAGE_BACKEND_STB=ON -DSDL2IMAGE_PNG=ON -DSDL2IMAGE_JPG=ON -DSDL2IMAGE_BMP=ON \
   -DSDL2IMAGE_TIF=OFF -DSDL2IMAGE_WEBP=OFF -DSDL2IMAGE_JXL=OFF -DSDL2IMAGE_AVIF=OFF
 
+# FluidSynth: mkxp-z links it statically (its SHARED_FLUID define) for MIDI; same options as its meson.
+# gcem is header-only (compile-time math); embedded osal = no glib, no threads.
+G=$(fetch gcem)
+S=$(fetch fluidsynth)
+sed -i 's/ -Wl,--as-needed//' "$S/CMakeLists.txt"   # the PS4 link calls ld.lld directly
+cm fluidsynth "$S" -DGCEM_INCLUDE_DIR="$G/include" -Denable-alsa=OFF -Denable-aufile=OFF -Denable-dbus=OFF \
+  -Denable-ipv6=OFF -Denable-jack=OFF -Denable-ladspa=OFF -Denable-libinstpatch=OFF -Denable-libsndfile=OFF \
+  -Denable-midishare=OFF -Denable-opensles=OFF -Denable-oboe=OFF -Denable-network=OFF -Denable-oss=OFF \
+  -Denable-dsound=OFF -Denable-wasapi=OFF -Denable-waveout=OFF -Denable-winmidi=OFF -Denable-sdl3=OFF \
+  -Denable-pulseaudio=OFF -Denable-pipewire=OFF -Denable-readline=OFF -Denable-threads=OFF -Denable-openmp=OFF \
+  -Denable-unicode=OFF -Denable-native-dls=OFF -Denable-systemd=OFF -Denable-portaudio=OFF -Dosal=embedded
+
 echo ">>> pkg-config files under the names mkxp-z looks up"
 pc() { # name version requires libs
   printf 'prefix=%s\nlibdir=${prefix}/lib\nincludedir=${prefix}/include\n\nName: %s\nDescription: %s (PS4 static)\nVersion: %s\nRequires: %s\nLibs: -L${libdir} %s\nCflags: -I${includedir} -I${includedir}/SDL2\n' \
@@ -111,6 +123,10 @@ pc yaml-0.1 0.2.5 "" "-lyaml"
 sed -i 's/^Libs.private: -pthread -ldl /Libs.private: -lpthread /' "$P/lib/pkgconfig/openal.pc"
 sed -i 's/-lstdc++/-lc++/' "$P/lib/pkgconfig/uchardet.pc"
 ln -sf libpng.a "$P/lib/libpng18.a"
+sed -i 's/^Libs.private: -l_libs-NOTFOUND */Libs.private: -lm/' "$P/lib/pkgconfig/fluidsynth.pc"
+# mkxp-z needs dependency('gl') but only includes <SDL_opengl.h> and loads every GL function through
+# SDL_GL_GetProcAddress; Piglet (libScePigletv2VSH) is already linked by sdl2.pc.
+printf 'Name: gl\nDescription: GL placeholder for mkxp-z (PS4: Piglet via SDL)\nVersion: 2.0\nLibs:\nCflags:\n' > "$P/lib/pkgconfig/gl.pc"
 
 echo ">>> ps4compat"
 "$HERE/scripts/build-compat.sh"

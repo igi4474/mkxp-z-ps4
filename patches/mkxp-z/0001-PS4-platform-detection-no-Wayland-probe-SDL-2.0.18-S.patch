@@ -1,0 +1,96 @@
+From 540aa4cddd914740fe655518e78f6b1b3618ca85 Mon Sep 17 00:00:00 2001
+From: igi4474 <igi4474@users.noreply.github.com>
+Date: Mon, 23 Nov 2026 16:23:46 +0100
+Subject: [PATCH] PS4: platform detection, no Wayland probe, SDL 2.0.18 +
+ SDL_ttf 2.0.18 fixes
+
+---
+ src/eventthread.cpp               | 2 +-
+ src/filesystem/ghc/filesystem.hpp | 2 +-
+ src/main.cpp                      | 2 +-
+ src/meson.build                   | 8 ++++----
+ src/system/system.h               | 2 +-
+ 5 files changed, 8 insertions(+), 8 deletions(-)
+
+diff --git a/src/eventthread.cpp b/src/eventthread.cpp
+index 82d91ce6..d918ace0 100644
+--- a/src/eventthread.cpp
++++ b/src/eventthread.cpp
+@@ -515,7 +515,7 @@ void EventThread::process(RGSSThreadData &rtData)
+                         if (event.user.code)
+                         {
+                             {
+-                                const SDL_Rect rect = {0, 0, 1, 1};
++                                SDL_Rect rect = {0, 0, 1, 1};
+                                 SDL_SetTextInputRect(&rect);
+                             }
+                             SDL_StartTextInput();
+diff --git a/src/filesystem/ghc/filesystem.hpp b/src/filesystem/ghc/filesystem.hpp
+index 12bd8cc0..a6ee645b 100644
+--- a/src/filesystem/ghc/filesystem.hpp
++++ b/src/filesystem/ghc/filesystem.hpp
+@@ -67,7 +67,7 @@
+ #define GHC_OS_WIN32
+ #elif defined(__svr4__)
+ #define GHC_OS_SYS5R4
+-#elif defined(BSD)
++#elif defined(BSD) || defined(__PS4__)
+ #define GHC_OS_BSD
+ #elif defined(__EMSCRIPTEN__)
+ #define GHC_OS_WEB
+diff --git a/src/main.cpp b/src/main.cpp
+index af81d669..d0a67618 100644
+--- a/src/main.cpp
++++ b/src/main.cpp
+@@ -74,7 +74,7 @@ __declspec(dllexport) int AmdPowerXpressRequestHighPerformance = 1;
+ #include "TouchBar.h"
+ #endif
+ 
+-#if !defined(__ANDROID__) && !defined(__APPLE__) && !defined(_WIN32)
++#if !defined(__ANDROID__) && !defined(__APPLE__) && !defined(_WIN32) && !defined(__PS4__)
+ #  define MKXPZ_CHECK_FOR_WAYLAND_SUPPORT
+ #endif
+ 
+diff --git a/src/meson.build b/src/meson.build
+index 3ee772d2..e7beefb3 100755
+--- a/src/meson.build
++++ b/src/meson.build
+@@ -826,18 +826,18 @@ global_dependencies += sdl2_ttf
+ 
+ if sdl2_ttf.type_name() == 'internal'
+     global_args += '-DMKXPZ_TTF_FONT=_TTF_Font'
+-elif meson.get_compiler('c').compiles('''
++elif meson.get_compiler('cpp').compiles('''
+     #include <SDL_ttf.h>
+     int main(void) {
+-        TTF_Font *font = TTF_OpenFont("", 0);
++        struct TTF_Font *font = TTF_OpenFont("", 0);
+         return font != NULL;
+     }
+ ''', name: 'TTF_Font test', dependencies: sdl2_ttf)
+     global_args += '-DMKXPZ_TTF_FONT=TTF_Font'
+-elif meson.get_compiler('c').compiles('''
++elif meson.get_compiler('cpp').compiles('''
+     #include <SDL_ttf.h>
+     int main(void) {
+-        _TTF_Font *font = TTF_OpenFont("", 0);
++        struct _TTF_Font *font = TTF_OpenFont("", 0);
+         return font != NULL;
+     }
+ ''', name: '_TTF_Font test', dependencies: sdl2_ttf)
+diff --git a/src/system/system.h b/src/system/system.h
+index f4064863..00fc6621 100644
+--- a/src/system/system.h
++++ b/src/system/system.h
+@@ -21,7 +21,7 @@
+ #define MKXPZ_PLATFORM MKXPZ_PLATFORM_MACOS
+ #elif defined __linux__
+ #define MKXPZ_PLATFORM MKXPZ_PLATFORM_LINUX
+-#elif defined __DragonFly__ || defined __FreeBSD__ || defined __NetBSD__ || defined __OpenBSD__
++#elif defined __PS4__ || defined __DragonFly__ || defined __FreeBSD__ || defined __NetBSD__ || defined __OpenBSD__
+ #define MKXPZ_PLATFORM MKXPZ_PLATFORM_BSD
+ #else
+ #error "Can't identify platform."
+-- 
+2.43.0
+

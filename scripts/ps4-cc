@@ -1,0 +1,69 @@
+#!/usr/bin/env bash
+# Compiler driver for meson (installed as ps4-cc and ps4-c++).
+# Compiling: runs OpenOrbis clang/clang++ unchanged (target flags come from the cross file).
+# Linking an executable: runs ld.lld directly, exactly like PacBrew's CMake toolchain (ps4.cmake),
+# because clang's FreeBSD driver would add its own crt files, libs and dynamic linker:
+#   ld.lld -m elf_x86_64 -pie --eh-frame-hdr --script link.x -L... --start-group crt1.o crti.o
+#          <objects/libs> -lkernel -lc -lclang_rt.builtins-x86_64 -lSceLibcInternal -lc++ crtn.o --end-group
+# Driver-only flags are dropped; -Wl,a,b and -Xlinker a become linker arguments.
+OO="${OPENORBIS:-/opt/pacbrew/ps4/openorbis}"
+case "$(basename "$0")" in *++) CC="$OO/bin/clang++" ;; *) CC="$OO/bin/clang" ;; esac
+
+link=1; inputs=0
+for a in "$@"; do
+  case "$a" in
+    -Wl,--version) exec "$OO/bin/ld.lld" --version ;;   # meson's linker detection
+    -c|-E|-S|-M|-MM|--version|-v|-dumpversion|-dumpmachine|-print-*|--print-*|-'###') link=0 ;;
+    -*) ;;
+    *) inputs=1 ;;
+  esac
+done
+[ $link = 1 ] && [ $inputs = 1 ] || exec "$CC" "$@"
+
+# Compile-and-link in one command (meson's link checks): compile the source inputs to temporary
+# objects with the compile flags first, then link those objects instead.
+cflags=(); srcs=(); next=""
+for a in "$@"; do
+  if [ -n "$next" ]; then [ "$next" = keep ] && cflags+=("$a"); next=""; continue; fi
+  case "$a" in
+    -o|-u|-Xlinker) next=drop ;;
+    -target|-isysroot|-isystem|-include|-x|-arch) cflags+=("$a"); next=keep ;;
+    -Wl,*|-L*|-l*|--wrap=*|-nostdlib|-nostartfiles|-nodefaultlibs|-pie|-static*|-rdynamic|-fuse-ld=*) ;;
+    *.c|*.cc|*.cpp|*.cxx|*.C|*.m|*.mm|*.s|*.S) srcs+=("$a") ;;
+    -*) cflags+=("$a") ;;
+  esac
+done
+if [ ${#srcs[@]} -gt 0 ]; then
+  tmp=$(mktemp -d); trap 'rm -rf "$tmp"' EXIT
+  objs=(); i=0
+  for f in "${srcs[@]}"; do
+    i=$((i+1)); "$CC" "${cflags[@]}" -c "$f" -o "$tmp/$i.o" || exit $?
+    objs+=("$tmp/$i.o")
+  done
+  set -- "$@" "${objs[@]}"
+fi
+
+out=(); next=""
+for a in "$@"; do
+  case "$next" in
+    drop) next=""; continue ;;
+    keep) next=""; out+=("$a"); continue ;;
+  esac
+  case "$a" in
+    -Wl,--start-group|-Wl,--end-group|--start-group|--end-group) ;;   # everything is in one group below
+    -Wl,*) IFS=, read -ra parts <<< "${a#-Wl,}"; out+=("${parts[@]}") ;;
+    -Xlinker) next=keep ;;
+    -o|-u) out+=("$a"); next=keep ;;
+    -target|-isysroot|-isystem|-include|-MF|-MT|-MQ|-x|-arch) next=drop ;;
+    -L*|-l*|--wrap=*|--whole-archive|--no-whole-archive) out+=("$a") ;;
+    -nostdlib|-nostartfiles|-nodefaultlibs|-pthread|-pie|-static*|-shared-libgcc|-rdynamic) ;;
+    --target=*|-fuse-ld=*|-f*|-m*|-O*|-g*|-W*|-D*|-U*|-I*|-std=*|-pipe|--sysroot=*|-M*) ;;
+    -*) echo "ps4-cc: unhandled link flag $a" >&2; exit 1 ;;
+    *.c|*.cc|*.cpp|*.cxx|*.C|*.m|*.mm|*.s|*.S) ;;   # compiled above
+    *) out+=("$a") ;;
+  esac
+done
+
+"$OO/bin/ld.lld" -m elf_x86_64 -pie --eh-frame-hdr --script "$OO/link.x" -L"$OO/lib" -L"$OO/usr/lib" \
+  --start-group "$OO/lib/crt1.o" "$OO/lib/crti.o" "${out[@]}" \
+  -lkernel -lc -lclang_rt.builtins-x86_64 -lSceLibcInternal -lc++ "$OO/lib/crtn.o" --end-group
