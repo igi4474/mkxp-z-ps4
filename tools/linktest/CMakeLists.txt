@@ -1,0 +1,8 @@
+cmake_minimum_required(VERSION 3.16)
+project(linktest CXX)
+find_package(PkgConfig REQUIRED)
+pkg_check_modules(D REQUIRED IMPORTED_TARGET openal physfs sdl2_sound sdl2_ttf sdl2_image uchardet yaml-0.1 libffi ps4compat theoradec vorbisfile pixman-1)
+add_executable(linktest linktest.cpp)
+target_link_libraries(linktest PRIVATE PkgConfig::D)
+target_link_options(linktest PRIVATE -u __cxa_thread_atexit_impl)  # pull ps4compat's definition (see compat/cxa_thread_atexit.c)
+add_self(linktest)

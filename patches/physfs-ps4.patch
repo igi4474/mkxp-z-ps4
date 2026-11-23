@@ -1,0 +1,20 @@
+--- a/src/physfs_platform_unix.c
++++ b/src/physfs_platform_unix.c
+@@ -53,7 +53,7 @@
+ #include <sys/mnttab.h>
+ #endif
+ 
+-#ifdef PHYSFS_PLATFORM_FREEBSD
++#if defined(PHYSFS_PLATFORM_FREEBSD) && !defined(__PS4__)  /* PS4: no sysctl.h */
+ #include <sys/sysctl.h>
+ #endif
+ 
+@@ -253,7 +253,7 @@
+ 
+     /* Try to avoid using argv0 unless forced to. Try system-specific stuff. */
+ 
+-    #if defined(PHYSFS_PLATFORM_FREEBSD)
++    #if defined(PHYSFS_PLATFORM_FREEBSD) && !defined(__PS4__)
+     {
+         char fullpath[PATH_MAX];
+         size_t buflen = sizeof (fullpath);
