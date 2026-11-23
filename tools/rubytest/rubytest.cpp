@@ -64,6 +64,7 @@ static void sleep_ms(int ms) { // signals cut nanosleep short; sleep the remaind
 static int g_clock_fails = 0;
 static const char *volatile g_stage = "start";
 static volatile int g_stage_no = 0;
+static volatile bool g_watchdog_off = false; // Ruby part has no stages (run 6: false "HUNG")
 
 static void stage(const char *s) { g_stage = s; g_stage_no++; klog("-- %s", s); }
 
@@ -74,7 +75,7 @@ static void *watchdog(void *) {
 	sigaddset(&ss, SIGVTALRM);
 	pthread_sigmask(SIG_BLOCK, &ss, nullptr);
 	int last = -1, same = 0;
-	for (;;) {
+	while (!g_watchdog_off) {
 		sleep_ms(1000);
 		if (g_stage_no == last) {
 			if (++same == 5) {
@@ -367,6 +368,7 @@ static void test_abi() {
 		if (rp == 0) { close(p[0]); close(p[1]); }
 	}
 	stage("ABI tests finished");
+	g_watchdog_off = true;
 }
 
 // ------------------------------------------------------------------------- part 2: Ruby
@@ -375,7 +377,7 @@ static VALUE rb_klog(VALUE, VALUE str) {
 	return Qnil;
 }
 
-static const char *SCRIPT = R"RUBY(
+static const char *SCRIPT = R"RUBY(# encoding: utf-8
 $fails = 0
 def check(name)
   ok = yield
@@ -397,6 +399,8 @@ check("pack/unpack")     { [1, 2, 3].pack("V*").unpack("V*") == [1, 2, 3] && [1.
 check("string utf-8")    { s = "日本語テキスト"; s.length == 7 && s.bytesize == 21 && s.encoding == Encoding::UTF_8 }
 check("Shift_JIS")       { "日本".encode("Shift_JIS").bytes == [0x93, 0xfa, 0x96, 0x7b] }
 check("Windows-1252")    { "caf\xE9".force_encoding("Windows-1252").encode("UTF-8") == "café" }
+check("encodings loaded") { Encoding.name_list.size > 50 && Encoding.find("EUC-JP") && Encoding.find("UTF-16LE") || Encoding.name_list.size }
+check("SJIS -> UTF-8")   { "\x93\xfa\x96\x7b".force_encoding("Shift_JIS").encode("UTF-8") == "日本" }
 check("regexp")          { "Actor001: Hero" =~ /(\w+)(\d{3}): (\w+)/ && $3 == "Hero" }
 check("Marshal")         { h = {a: [1, 2.5, "x"], "b" => nil}; Marshal.load(Marshal.dump(h)) == h }
 check("Zlib")            { require 'zlib'; d = "hello " * 1000; Zlib::Inflate.inflate(Zlib::Deflate.deflate(d)) == d }

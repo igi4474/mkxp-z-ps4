@@ -268,3 +268,16 @@ sleep_ms() now resumes after EINTR.
   (SDL2's PS4 video init does that for mkxp-z). rubytest loads it at startup now.
 - Symbolizing klog addresses: use build/rubytest.oelf with address - 0x400000 (eboot load base);
   readelf shows garbage DT_NEEDED strings for .oelf files (also the working smoke test): ignore that.
+
+### Run 6 result (klog lines 4124-4734)
+- Clock + ABI tests: 0 failed (F_DUPFD_CLOEXEC emulation works). ruby_setup + ruby_options OK,
+  default_external UTF-8. Ruby script 20/23 PASS: bignum, floats, rational, exceptions, Struct,
+  pack, regexp, Marshal, Zlib, StringIO, Fiber (x1000), Thread, Mutex/Queue, ObjectSpace, GC stress
+  (300k strings), deep recursion, SystemStackError, sleep/Thread#join timeouts. Clean exit (LoadExec).
+- FAILs, all encodings: (1) "string utf-8" / "ASCII-8BIT to Shift_JIS": rb_eval_string source is
+  ASCII-8BIT, so literals were binary -> test script now starts with "# encoding: utf-8". (2)
+  "unknown encoding name - Windows-1252": libruby-static.a only has dmyenc.o's dummy Init_enc; the
+  real encinit.a + libenc.a + libtrans.a weren't in ruby-3.1.pc. Now copied to ps4-dist/lib as
+  libruby-{encinit,libenc,libtrans}.a and listed before libruby-static.a (mkxp-z's meson order).
+  eboot 5.5 -> 8.4 MB. Added checks: Encoding.name_list > 50, SJIS bytes -> UTF-8.
+- Watchdog false "HUNG" during the Ruby part (no stages there): watchdog now stops after the C tests.

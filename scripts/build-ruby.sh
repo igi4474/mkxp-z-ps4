@@ -110,6 +110,10 @@ rm -rf "$EXTDIR" && mkdir -p "$EXTDIR"
   cp "$RB/ext/$a" "$EXTDIR/$(echo "${a#./}" | tr / _)"
 done
 cp "$RB/ext/extinit.a" "$RD/lib/libruby-extinit.a"
+# Encodings + transcoders: libruby-static.a only has dmyenc.o's dummy Init_enc, so without these only
+# UTF-8/ASCII/binary exist (run 6: "unknown encoding name - Windows-1252", no Shift_JIS converter).
+# They must come before libruby-static.a so encinit.a's Init_enc wins (same order as mkxp-z's meson).
+for a in encinit libenc libtrans; do cp "$RB/enc/$a.a" "$RD/lib/libruby-$a.a"; done
 EXTLIBS=$(cd "$EXTDIR" && ls *.a | sed 's#^#${libdir}/ruby-static-ext/#' | tr '\n' ' ')
 ARCHHDR=$(cd "$RD/include/ruby-3.1.0" && ls -d x86_64-* | head -1)
 mkdir -p "$P/lib/pkgconfig"
@@ -121,7 +125,7 @@ Name: Ruby
 Description: Ruby 3.1.3 for PS4 (static, statically linked extensions)
 Version: 3.1.3
 Requires: zlib libffi yaml-0.1
-Libs: \${libdir}/libruby-extinit.a $EXTLIBS \${libdir}/libruby-static.a -lm
+Libs: \${libdir}/libruby-extinit.a $EXTLIBS \${libdir}/libruby-encinit.a \${libdir}/libruby-libenc.a \${libdir}/libruby-libtrans.a \${libdir}/libruby-static.a -lm
 Cflags: -I\${includedir} -I\${includedir}/$ARCHHDR
 EOPC
 echo "    $(ls "$EXTDIR" | wc -l) extension archives; pkg-config: ruby-3.1"

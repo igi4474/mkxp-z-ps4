@@ -1,6 +1,6 @@
 # Status / handoff (update at every save)
 
-Last update: 2026-11-23 (session 3, after run 5)
+Last update: 2026-11-23 (session 3, after run 6)
 
 ## Done
 - Phase 1: easyrpg-ps4 toolchain reproduced in WSL; smoke test + EasyRPG confirmed on PS4 (klog).
@@ -13,12 +13,11 @@ Last update: 2026-11-23 (session 3, after run 5)
   Desktop\ps4-builds\phase4\IV0001-RBTS00001_00-MKXPZRUBYTEST000.pkg ("mkxp-z Ruby Test").
 
 ## Waiting on the user
-Run 6 of rubytest (same pkg path, rebuilt 16:05). Run 5: ABI wrappers verified, ruby_setup works; the
-script failed only because rubytest skipped ruby_options (builtins), now fixed (NOTES "Run 5 result").
-klog capture is appended to ~/ps4/logs/klog-rubytest.txt; run 6 starts after line 4123.
+Run 7 of rubytest (same pkg path, rebuilt 16:08). Run 6: everything passes except 3 encoding checks
+(fixed: encoding archives now linked, script has a utf-8 magic comment). Run 7 starts after klog line 4796.
 
 ## Next
-1. Read run 6's klog: "<RBTEST> PASS/FAIL" for the ABI stages, then ruby_setup and the Ruby script
+1. Read run 7's klog: "<RBTEST> PASS/FAIL" for the ABI stages, then ruby_setup and the Ruby script
    (Fiber, Thread, GC, encodings...). Fix FAILs.
 2. Phase 5: meson cross file + build mkxp-z (window/clear-color test, then RGSS boot). Every final link
    must use pkg-config ps4compat (wraps). Piglet with modules from /data/mkxp-z/modules/
