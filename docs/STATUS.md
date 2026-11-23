@@ -57,7 +57,13 @@ Last update: 2026-11-23 (session 5: first real VX Ace game, Win32API stubs)
   33-40 pages; malloc/oldmalloc limits at max. CAUSE: PS4 musl malloc = Sony sceLibcMspace, but
   malloc_usable_size is musl's (reads musl chunk header) -> junk sizes -> Ruby malloc_increase
   explodes -> GC on nearly every allocation. FIX: build-ruby.sh ac_cv_func_malloc_usable_size=no
-  (only Ruby's gc.c called it). Ruby + mkxp-z rebuilt, packaged 19:23. Run 7 pending.
+  (only Ruby's gc.c called it). Ruby + mkxp-z rebuilt, packaged 19:23.
+- Run 7: speed FIXED (8 KB eval 10.6 ms / 1 GC; all 316 scripts in ~42 s; 210 SkillWords 18 s, 208
+  Present 7 s). Then crash: script 126 Graphics.resize_screen(640,480) -> mkxp-z REQUEST_WINRESIZE ->
+  SDL PS4_SetWindowSize destroys/recreates the EGL surface on the event thread and binds it there ->
+  RGSS thread has no GL context ("[PIG] No context!" x many) -> fatal signal later.
+- Patch 0009: on PS4 REQUEST_WINRESIZE re-posts the fixed window size instead (Graphics recomputes the
+  scaled rect), REQUEST_SETFULLSCREEN ignored. ps4_diag.rb removed. Packaged 19:27. Run 8 pending.
 
 ## Waiting on the user
 A real VX Ace game to try (put in /data/mkxp-z/game; FTP upload is allowed).

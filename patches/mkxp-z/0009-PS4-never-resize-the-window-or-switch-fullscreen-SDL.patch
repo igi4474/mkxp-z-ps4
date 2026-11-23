@@ -1,0 +1,45 @@
+From 5f92fbe117cc80c45a5a376ce3967ed772420f47 Mon Sep 17 00:00:00 2001
+From: igi4474 <igi4474@users.noreply.github.com>
+Date: Mon, 23 Nov 2026 19:27:20 +0100
+Subject: [PATCH] PS4: never resize the window or switch fullscreen (SDL PS4
+ driver recreates the EGL surface on the event thread)
+
+---
+ src/eventthread.cpp | 16 ++++++++++++++++
+ 1 file changed, 16 insertions(+)
+
+diff --git a/src/eventthread.cpp b/src/eventthread.cpp
+index e2986b05..55b6ee49 100644
+--- a/src/eventthread.cpp
++++ b/src/eventthread.cpp
+@@ -488,11 +488,27 @@ void EventThread::process(RGSSThreadData &rtData)
+                 switch(event.type - usrIdStart)
+                 {
+                     case REQUEST_SETFULLSCREEN :
++#ifndef __PS4__ /* always fullscreen; a mode switch would recreate the EGL surface */
+                         setFullscreen(win, static_cast<bool>(event.user.code));
++#endif
+                         break;
+                         
+                     case REQUEST_WINRESIZE :
++#ifdef __PS4__
++                    {
++                        /* PS4: the window is always the full 1920x1080 display. The PS4 SDL
++                         * driver's SetWindowSize recreates the EGL surface on this (event) thread,
++                         * which unbinds the GL context from the RGSS thread ("No context!").
++                         * Keep the window, re-post its size so Graphics recomputes the scaled
++                         * game rect for the new resolution (Graphics.resize_screen). */
++                        int drwW, drwH;
++                        SDL_GL_GetDrawableSize(win, &drwW, &drwH);
++                        windowSizeMsg.post(Vec2i(winW, winH));
++                        drawableSizeMsg.post(Vec2i(drwW, drwH));
++                    }
++#else
+                         SDL_SetWindowSize(win, event.window.data1, event.window.data2);
++#endif
+                         rtData.rqWindowAdjust.clear();
+                         break;
+                         
+-- 
+2.43.0
+

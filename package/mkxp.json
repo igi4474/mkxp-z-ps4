@@ -15,5 +15,5 @@
     "enableReset": false,
 
     // no native DLLs on PS4: stub Win32API, emulate the common calls (see package/scripts)
-    "preloadScript": ["/app0/scripts/ps4_diag.rb", "/app0/scripts/ps4_win32api.rb", "/app0/scripts/win32_wrap.rb"]
+    "preloadScript": ["/app0/scripts/ps4_win32api.rb", "/app0/scripts/win32_wrap.rb"]
 }
