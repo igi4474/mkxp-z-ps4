@@ -211,3 +211,14 @@ Commit locally ("saves") regularly; don't push.
 - This build: stress switch also runs GC.verify_internal_consistency every 300 frames (prints
   "WB miss (O->Y) parent -> child" / bad child refs on stderr -> klog, then [BUG]). Startup calloc
   zero-fill self-check (patch 0017). Packaged 22:15. Run 16 pending. Loader recompiled -> cache rebuilds.
+- Run 16 (22:15, compile boot, minor stress + GC.verify_internal_consistency every 300 frames = 9.5-13 s
+  each -> unplayable; flag file DELETED via FTP afterwards). calloc self-check: all zeroed. 11+ heap
+  checks OK (no WB misses / bad refs). Crafting -> SAME TypeError at 158:580 select. Deterministic ->
+  not random heap corruption. PC: eval vs ISeq#eval visibility identical (tested); Kernel alias pattern
+  fine; game Patch/Patch.rb harmless; no public select in mkxp-z/patches/scripts.
+- package/scripts/ps4_visdiag.rb (TEMPORARY; first preload + postload): logs Kernel/Object select
+  visibility, plain-object o.select/puts/format/open/sleep with method_missing, Window_PopupConfirm
+  select owner/visibility + ancestors. Packaged 22:28 (eboot unchanged, cache stays). Run 17 pending:
+  boot, craft once. If needed next: same with /data/mkxp-z/no-iseq-cache (plain eval path).
+- Logging tool for other players (user offered): planned after this bug - /data/mkxp-z/logs/latest.log
+  + previous sessions, same content as klog + native crash backtrace.
