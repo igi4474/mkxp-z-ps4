@@ -1,6 +1,6 @@
 # Status / handoff (update at every save)
 
-Last update: 2026-11-23 (session 3, after run 6)
+Last update: 2026-11-23 (session 3, phase 4 done)
 
 ## Done
 - Phase 1: easyrpg-ps4 toolchain reproduced in WSL; smoke test + EasyRPG confirmed on PS4 (klog).
@@ -8,20 +8,18 @@ Last update: 2026-11-23 (session 3, after run 6)
   (local only, not on GitHub yet); meson 1.6.1 from git checkout at ~/ps4/tools/meson.
 - Phase 3: scripts/build-deps.sh builds all extra deps; tools/linktest links + passes create-fself.
 - Piglet/Shacc devkit modules uploaded to the PS4: /data/mkxp-z/modules/ (sizes verified).
-- Phase 4 (built, NOT yet tested on hardware): scripts/build-ruby.sh -> static Ruby 3.1.3 for PS4
+- Phase 4 DONE (rubytest run 7 all PASS on hardware, see NOTES): scripts/build-ruby.sh -> static Ruby 3.1.3 for PS4
   (~/ps4/src/ruby/ps4-dist, pkg-config ruby-3.1). Test app tools/rubytest, package:
   Desktop\ps4-builds\phase4\IV0001-RBTS00001_00-MKXPZRUBYTEST000.pkg ("mkxp-z Ruby Test").
 
 ## Waiting on the user
-Run 7 of rubytest (same pkg path, rebuilt 16:08). Run 6: everything passes except 3 encoding checks
-(fixed: encoding archives now linked, script has a utf-8 magic comment). Run 7 starts after klog line 4796.
+Nothing. Phase 4 passed (run 7). Next session starts Phase 5.
 
 ## Next
-1. Read run 7's klog: "<RBTEST> PASS/FAIL" for the ABI stages, then ruby_setup and the Ruby script
-   (Fiber, Thread, GC, encodings...). Fix FAILs.
-2. Phase 5: meson cross file + build mkxp-z (window/clear-color test, then RGSS boot). Every final link
-   must use pkg-config ps4compat (wraps). Piglet with modules from /data/mkxp-z/modules/
-   (SDL_HINT_PS4_PIGLET_MODULES_PATH).
+Phase 5: meson cross file + build mkxp-z against ruby-3.1.pc + all deps (window/clear-color test, then
+RGSS boot). Every final link must use pkg-config ps4compat (wraps). Init Ruby as binding-mri.cpp does
+(ruby_options), SDL2's PS4 video init loads SystemService/UserService/Pad/AudioOut. Piglet with modules
+from /data/mkxp-z/modules/ (SDL_HINT_PS4_PIGLET_MODULES_PATH). Use a new klog file for phase 5.
 
 ## Rebuild from scratch (order)
 easyrpg-ps4/scripts/build-toolchain.sh, build-deps.sh (SRC=~/ps4/src), then

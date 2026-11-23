@@ -281,3 +281,8 @@ sleep_ms() now resumes after EINTR.
   libruby-{encinit,libenc,libtrans}.a and listed before libruby-static.a (mkxp-z's meson order).
   eboot 5.5 -> 8.4 MB. Added checks: Encoding.name_list > 50, SJIS bytes -> UTF-8.
 - Watchdog false "HUNG" during the Ruby part (no stages there): watchdog now stops after the C tests.
+
+### Run 7 result (klog lines 4797-5371): PHASE 4 PASSED
+All clock + ABI tests and all 25 Ruby checks PASS (incl. Shift_JIS, Windows-1252, SJIS->UTF-8, >50
+encodings), no stderr output from Ruby (no warnings), no kernel complaints, clean exit. ShellCore memory
+report during the run: eboot.bin FMEM 23.3 MB of a 2655.5 MB budget. Ruby `sleep 0.2` = 0.211 s wall.
