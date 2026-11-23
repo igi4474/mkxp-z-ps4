@@ -86,12 +86,25 @@ Last update: 2026-11-23 (session 5: first real VX Ace game, Win32API stubs)
   ベース/Module:1120): for bitmaps > 4M px the game writes a blank PNG "tmp" into the game dir and
   loads it with Bitmap.new; mkxp-z's path cache (built at startup) doesn't know runtime-created files.
 - Patch 0011: FileSystem::openRead falls back to PHYSFS_enumerate (case-sensitive) when the path
-  cache has no match. Packaged 20:05. Run 11 pending (battle).
+  cache has no match. Packaged 20:05. 
+- Run 11: BigGame PLAYABLE - battles, scenes, maps work (user confirmed). No errors (one
+  harmless "[PIG]E-glBufferData - Invalid buffer!"). Mostly 60 fps, some stretches 41-50 fps.
+  Remaining hitches = first-time loads: se_play 100-540 ms per new SE even for 5 KB .ogg
+  (Cursor2 124 ms, mon_syasei 537 ms) - suspiciously slow, investigate SE decode path; bitmaps
+  40-250 ms (Iconset 247). Startup: load_data DataEx.rvdata2 (109 MB) 31.6 s (mkxp-z already reads
+  the whole file, so it's Marshal.load + GC: ~16 s GC, 23 majors during startup).
 
 ## Waiting on the user
-A real VX Ace game to try (put in /data/mkxp-z/game; FTP upload is allowed).
+Nothing. BigGame is in /data/mkxp-z/game and playable.
 
 ## Next
+1. SE first-play 100-540 ms (SDL_sound/vorbis decode? file lookup?); bitmap first loads.
+2. GC tuning for startup (RUBY_GC_HEAP_INIT_SLOTS / growth / oldobject limit via setenv before
+   ruby_init) - 16 s GC at boot.
+3. DualShock mapping check; GamepadExtender gets XInputGetState=0 ("connected, nothing pressed").
+4. Remove temporary probes: ps4_hitch.rb (preload) + per-script log is fine to keep.
+5. Then XP/VX, game picker, in-game message dialog.
+Older notes:
 After run 1: fix what klog shows; then a real VX Ace game; then XP/VX (RTP, MIDI soundfont), in-game
 message dialog, Win32API/MiniFFI stubs, game picker, controller/menu bindings (no F1/F12).
 
