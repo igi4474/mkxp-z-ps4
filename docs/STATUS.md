@@ -93,6 +93,9 @@ Last update: 2026-11-23 (session 5: first real VX Ace game, Win32API stubs)
   (Cursor2 124 ms, mon_syasei 537 ms) - suspiciously slow, investigate SE decode path; bitmaps
   40-250 ms (Iconset 247). Startup: load_data DataEx.rvdata2 (109 MB) 31.6 s (mkxp-z already reads
   the whole file, so it's Marshal.load + GC: ~16 s GC, 23 majors during startup).
+- Patch 0012: ps4.cpp sets RUBY_GC_HEAP_INIT_SLOTS=4M, OLDOBJECT_LIMIT_FACTOR=4, malloc limits
+  64M/256M, oldmalloc 128M/512M (setenv overwrite=0; read by ruby_options). SoundEmitter logs
+  "SE load:" lookup/new/decode/upload ms for loads >= 15 ms. Packaged 20:31. Run 12 pending.
 
 ## Waiting on the user
 Nothing. BigGame is in /data/mkxp-z/game and playable.

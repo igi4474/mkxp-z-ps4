@@ -1,0 +1,105 @@
+From 89182b749e28485110d1ba642aa29eb0263cef82 Mon Sep 17 00:00:00 2001
+From: igi4474 <igi4474@users.noreply.github.com>
+Date: Mon, 23 Nov 2026 20:31:42 +0100
+Subject: [PATCH] PS4: Ruby GC tuning via RUBY_GC_* env; time first-time SE
+ loads
+
+---
+ src/audio/soundemitter.cpp | 33 +++++++++++++++++++++++++++++++++
+ src/ps4/ps4.cpp            | 10 ++++++++++
+ 2 files changed, 43 insertions(+)
+
+diff --git a/src/audio/soundemitter.cpp b/src/audio/soundemitter.cpp
+index 9808809f..21addc1e 100644
+--- a/src/audio/soundemitter.cpp
++++ b/src/audio/soundemitter.cpp
+@@ -192,9 +192,22 @@ struct SoundOpenHandler : FileSystem::OpenHandler
+ 	    : buffer(0)
+ 	{}
+ 
++#ifdef __PS4__
++	/* PS4: timing of first-time SE loads (session 5: 100-540 ms per new SE) */
++	double tNew = 0, tDecode = 0, tUpload = 0;
++	static double ms(Uint64 a, Uint64 b) { return (b - a) * 1000.0 / SDL_GetPerformanceFrequency(); }
++#endif
++
+ 	bool tryRead(SDL_RWops &ops, const char *ext)
+ 	{
++#ifdef __PS4__
++		Uint64 t0 = SDL_GetPerformanceCounter();
++#endif
+ 		Sound_Sample *sample = Sound_NewSample(&ops, ext, 0, STREAM_BUF_SIZE);
++#ifdef __PS4__
++		Uint64 t1 = SDL_GetPerformanceCounter();
++		tNew = ms(t0, t1);
++#endif
+ 
+ 		if (!sample)
+ 		{
+@@ -205,6 +218,10 @@ struct SoundOpenHandler : FileSystem::OpenHandler
+ 		/* Do all of the decoding in the handler so we don't have
+ 		 * to keep the source ops around */
+ 		uint32_t decBytes = Sound_DecodeAll(sample);
++#ifdef __PS4__
++		Uint64 t2 = SDL_GetPerformanceCounter();
++		tDecode = ms(t1, t2);
++#endif
+ 		uint8_t sampleSize = formatSampleSize(sample->actual.format);
+ 		uint32_t sampleCount = decBytes / sampleSize;
+ 
+@@ -215,6 +232,13 @@ struct SoundOpenHandler : FileSystem::OpenHandler
+ 
+ 		AL::Buffer::uploadData(buffer->alBuffer, alFormat, sample->buffer,
+ 							   buffer->bytes, sample->actual.rate);
++#ifdef __PS4__
++		tUpload = ms(t2, SDL_GetPerformanceCounter());
++		if (tNew + tDecode + tUpload >= 15)
++			Debug() << "SE load: ext" << (ext ? ext : "-") << sampleCount << "frames"
++			        << (int)sample->actual.channels << "ch" << (int)sample->actual.rate << "Hz,"
++			        << "new" << tNew << "ms, decode" << tDecode << "ms, upload" << tUpload << "ms";
++#endif
+ 
+ 		Sound_FreeSample(sample);
+ 
+@@ -239,8 +263,17 @@ SoundBuffer *SoundEmitter::allocateBuffer(const std::string &filename)
+ 	{
+ 		/* Buffer not in cache, needs to be loaded */
+ 		SoundOpenHandler handler;
++#ifdef __PS4__
++		Uint64 tA = SDL_GetPerformanceCounter();
++#endif
+ 		shState->fileSystem().openRead(handler, filename.c_str());
+ 		buffer = handler.buffer;
++#ifdef __PS4__
++		double total = (SDL_GetPerformanceCounter() - tA) * 1000.0 / SDL_GetPerformanceFrequency();
++		if (total >= 15)
++			Debug() << "SE load:" << filename << "total" << total << "ms (lookup+open"
++			        << (total - handler.tNew - handler.tDecode - handler.tUpload) << "ms)";
++#endif
+ 
+ 		if (!buffer)
+ 		{
+diff --git a/src/ps4/ps4.cpp b/src/ps4/ps4.cpp
+index 783e0829..6755a162 100644
+--- a/src/ps4/ps4.cpp
++++ b/src/ps4/ps4.cpp
+@@ -207,6 +207,16 @@ int main(int, char **) {
+     setenv("HOME", MKXPZ_PS4_DATA_DIR, 1);
+     setenv("USER", "ps4", 1);
+ 
++    /* Ruby GC tuning, read by ruby_options(). Big games build millions of objects at boot
++     * (BigGame: ~9M live slots, 109 MB DataEx.rvdata2 -> 23 major GCs, ~16 s GC at startup).
++     * Start with a large heap and let the old generation grow further before a major GC. */
++    setenv("RUBY_GC_HEAP_INIT_SLOTS", "4000000", 0);
++    setenv("RUBY_GC_HEAP_OLDOBJECT_LIMIT_FACTOR", "4.0", 0);
++    setenv("RUBY_GC_MALLOC_LIMIT", "67108864", 0);
++    setenv("RUBY_GC_MALLOC_LIMIT_MAX", "268435456", 0);
++    setenv("RUBY_GC_OLDMALLOC_LIMIT", "134217728", 0);
++    setenv("RUBY_GC_OLDMALLOC_LIMIT_MAX", "536870912", 0);
++
+     /* The PS4 crt passes no usable argv; mkxp-z reads argv[0] and argv[1..] */
+     static char arg0[] = "/app0/eboot.bin";
+     static char *argv[] = {arg0, nullptr};
+-- 
+2.43.0
+
