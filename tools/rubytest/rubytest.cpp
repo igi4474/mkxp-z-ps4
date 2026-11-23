@@ -13,6 +13,9 @@
 #include <unistd.h>
 #include <orbis/libkernel.h>
 #include <orbis/SystemService.h>
+// Without this, ruby.h #defines vsnprintf -> ruby_vsnprintf, whose %f path allocates through
+// ruby_xmalloc and needs the VM: klog() of a float before ruby_init() crashed (SIGSEGV, addr 0x450).
+#define RUBY_DONT_SUBST
 #include <ruby.h>
 #include <ruby/encoding.h>
 

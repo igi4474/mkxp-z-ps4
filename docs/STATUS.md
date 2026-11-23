@@ -1,6 +1,6 @@
 # Status / handoff (update at every save)
 
-Last update: 2026-11-23 (end of session 1)
+Last update: 2026-11-23 (session 2)
 
 ## Done
 - Phase 1: easyrpg-ps4 toolchain reproduced in WSL; smoke test + EasyRPG confirmed on PS4 (klog).
@@ -13,6 +13,8 @@ Last update: 2026-11-23 (end of session 1)
   Desktop\ps4-builds\phase4\IV0001-RBTS00001_00-MKXPZRUBYTEST000.pkg ("mkxp-z Ruby Test").
 
 ## Waiting on the user
+Session 2: run 1 crashed after 1/3 (ruby_vsnprintf before ruby_init, see NOTES); fixed, pkg rebuilt
+(same name/path). Run 2 output is appended to klog-rubytest.txt after line 1053.
 Install + launch the rubytest package with klog capture running. Expected notifications:
 "RUBYTEST 1/3: started", "2/3: clock tests done, starting Ruby", "3/3: Ruby script ALL OK" (or N FAILED).
 Session 1 left a klog capture writing to ~/ps4/logs/klog-rubytest.txt (it ends with the session).

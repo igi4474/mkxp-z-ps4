@@ -149,3 +149,13 @@ FreeBSD's: 1 = CLOCK_VIRTUAL, 4 = CLOCK_MONOTONIC. Same for pthread_condattr_set
 If confirmed, Ruby's timers/condvar timeouts and libc++ std::chrono::steady_clock (OpenAL Soft) use the
 wrong clock. SDL (gettimeofday) and EasyRPG (sceKernelGetProcessTime) don't use clock_gettime, so
 nothing proven on hardware covers this. tools/rubytest checks it.
+
+## 2026-11-23 session 2: rubytest run 1 crashed after "1/3"
+SIGSEGV in ruby_xmalloc (read 0x450 off NULL ruby_current_vm_ptr) <- BSD_vfprintf/cvt <- ruby_vsnprintf
+<- klog(). Cause: <ruby.h> (subst.h) #defines vsnprintf -> ruby_vsnprintf; its %f path allocates via
+ruby_xmalloc and needs the VM, and the clock tests log floats before ruby_init(). Test bug, not a port bug.
+Fix: #define RUBY_DONT_SUBST before <ruby.h> in rubytest.cpp. Lesson for mkxp-z: never call printf-family
+with %f before ruby_init() in a TU that includes ruby.h without RUBY_DONT_SUBST.
+Symbolizing PS4 crash addresses: eboot is ET_DYN at base 0, loaded at 0x400000 -> subtract 0x400000
+and run llvm-symbolizer --obj=build/<elf> on the unstripped ELF.
+Result of run 1: compile-time CLOCK_REALTIME=0 CLOCK_MONOTONIC=1 (musl values, as expected).
