@@ -1,6 +1,6 @@
 # Status / handoff (update at every save)
 
-Last update: 2026-11-23 (session 3, phase 4 done)
+Last update: 2026-11-23 (session 4, phase 5: mkxp-z builds, first hardware run pending)
 
 ## Done
 - Phase 1: easyrpg-ps4 toolchain reproduced in WSL; smoke test + EasyRPG confirmed on PS4 (klog).
@@ -11,20 +11,23 @@ Last update: 2026-11-23 (session 3, phase 4 done)
 - Phase 4 DONE (rubytest run 7 all PASS on hardware, see NOTES): scripts/build-ruby.sh -> static Ruby 3.1.3 for PS4
   (~/ps4/src/ruby/ps4-dist, pkg-config ruby-3.1). Test app tools/rubytest, package:
   Desktop\ps4-builds\phase4\IV0001-RBTS00001_00-MKXPZRUBYTEST000.pkg ("mkxp-z Ruby Test").
+- Phase 5 (in progress): mkxp-z builds (scripts/build-mkxp.sh, meson + scripts/ps4-cc), patches in
+  patches/mkxp-z (branch `ps4` of ~/ps4/src/mkxp-z), package scripts/make-pkg.sh (MKXZ00001), test game
+  tools/testgame -> /data/mkxp-z/game. See NOTES "Phase 5".
 
 ## Waiting on the user
-Nothing. Phase 4 passed (run 7). Next session starts Phase 5.
+First hardware run of the mkxp-z package with the test game (klog capture to ~/ps4/logs/klog-mkxp.txt).
 
 ## Next
-Phase 5: meson cross file + build mkxp-z against ruby-3.1.pc + all deps (window/clear-color test, then
-RGSS boot). Every final link must use pkg-config ps4compat (wraps). Init Ruby as binding-mri.cpp does
-(ruby_options), SDL2's PS4 video init loads SystemService/UserService/Pad/AudioOut. Piglet with modules
-from /data/mkxp-z/modules/ (SDL_HINT_PS4_PIGLET_MODULES_PATH). Use a new klog file for phase 5.
+After run 1: fix what klog shows; then a real VX Ace game; then XP/VX (RTP, MIDI soundfont), in-game
+message dialog, Win32API/MiniFFI stubs, game picker, controller/menu bindings (no F1/F12).
 
 ## Rebuild from scratch (order)
 easyrpg-ps4/scripts/build-toolchain.sh, build-deps.sh (SRC=~/ps4/src), then
 mkxp-z-ps4/scripts/build-deps.sh (also runs fix-stub-sonames.sh + fix-toolchain-headers.sh),
-mkxp-z-ps4/scripts/build-ruby.sh, then tools/rubytest (openorbis-cmake + ninja).
+mkxp-z-ps4/scripts/build-ruby.sh, then tools/rubytest (openorbis-cmake + ninja);
+mkxp-z: build-mkxp.sh (applies nothing itself: ~/ps4/src/mkxp-z must be on branch ps4 = ae7e0c1d +
+patches/mkxp-z), then make-pkg.sh.
 
 ## Layout on this PC
 - ~/ps4/src: all sources (mkxp-z, deps, toolchain sources); ~/ps4/src/mkxp-deps, ~/ps4/src/ruby

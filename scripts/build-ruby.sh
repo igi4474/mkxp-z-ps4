@@ -70,6 +70,9 @@ if [ ! -f "$RB/config.status" ] || [ -n "${RECONFIGURE:-}" ]; then
     ac_cv_func_getrandom=no ac_cv_header_sys_random_h=no ac_cv_func_copy_file_range=no
     ac_cv_func_pipe2=no ac_cv_func_dup3=no ac_cv_func_accept4=no ac_cv_func_ppoll=no
     ac_cv_header_sys_prctl_h=no ac_cv_func_posix_fadvise=no
+    # musl's fstatat is an ENOSYS stub on PS4; with it Dir.glob uses openat+fdopendir+fstatat(dirfd).
+    # Without it (USE_OPENDIR_AT 0) glob uses opendir/stat/lstat on full paths.
+    ac_cv_func_fstatat=no
     # musl's <ucontext.h> is the Linux register layout; the PS4 kernel hands signal handlers the
     # FreeBSD one. Without it Ruby detects stack overflow from the fault address only.
     ac_cv_header_ucontext_h=no ac_cv_header_sys_ucontext_h=no ac_cv_func_getcontext=no ac_cv_func_setcontext=no

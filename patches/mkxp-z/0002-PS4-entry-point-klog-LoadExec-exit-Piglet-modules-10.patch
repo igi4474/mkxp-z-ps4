@@ -1,0 +1,385 @@
+From e75bbe8616a83ec0ec7106fddcedd8eff7376eb7 Mon Sep 17 00:00:00 2001
+From: igi4474 <igi4474@users.noreply.github.com>
+Date: Mon, 23 Nov 2026 16:36:18 +0100
+Subject: [PATCH 2/2] PS4: entry point (klog, LoadExec exit, Piglet modules),
+ 1080p window, big RGSS stack, message boxes as notifications
+
+---
+ src/eventthread.cpp    |  14 +++-
+ src/main.cpp           |  34 ++++++++--
+ src/meson.build        |   8 ++-
+ src/ps4/ps4.cpp        | 143 +++++++++++++++++++++++++++++++++++++++++
+ src/ps4/ps4.h          |  41 ++++++++++++
+ src/util/debugwriter.h |   6 ++
+ 6 files changed, 240 insertions(+), 6 deletions(-)
+ create mode 100644 src/ps4/ps4.cpp
+ create mode 100644 src/ps4/ps4.h
+
+diff --git a/src/eventthread.cpp b/src/eventthread.cpp
+index d918ace0..e2986b05 100644
+--- a/src/eventthread.cpp
++++ b/src/eventthread.cpp
+@@ -49,6 +49,10 @@
+ #include "al-util.h"
+ #include "debugwriter.h"
+ 
++#ifdef __PS4__
++#include "ps4/ps4.h"
++#endif
++
+ #ifndef __APPLE__
+ #include "util/string-util.h"
+ #endif
+@@ -534,7 +538,15 @@ void EventThread::process(RGSSThreadData &rtData)
+                         
+                     case REQUEST_MESSAGEBOX :
+                     {
+-#ifndef __APPLE__
++#if defined(__PS4__)
++                        /* PS4 SDL has no message boxes: log the full text, show a notification.
++                         * TODO: an in-game dialog that waits for a button, like the real thing */
++                        {
++                            std::string message((const char*) event.user.data1);
++                            Debug() << "MessageBox:" << message;
++                            mkxpz_ps4_notify(message.substr(0, 900).c_str());
++                        }
++#elif !defined(__APPLE__)
+                         // Try to format the message with additional newlines
+                         std::string message = copyWithNewlines((const char*) event.user.data1,
+                                                                70);
+diff --git a/src/main.cpp b/src/main.cpp
+index d0a67618..4d359ed5 100644
+--- a/src/main.cpp
++++ b/src/main.cpp
+@@ -50,6 +50,10 @@
+ 
+ #include "system/system.h"
+ 
++#ifdef __PS4__
++#include "ps4/ps4.h"
++#endif
++
+ #if defined(__WIN32__)
+ #include "resource.h"
+ #include <processenv.h>
+@@ -200,7 +204,13 @@ static void rgssThreadError(RGSSThreadData *rtData, const std::string &msg) {
+ 
+ static void showInitError(const std::string &msg) {
+   Debug() << msg;
++#ifdef __PS4__
++  /* no message boxes: show a system notification and give it time to be read */
++  mkxpz_ps4_notify(("mkxp-z: " + msg).c_str());
++  SDL_Delay(5000);
++#else
+   SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "mkxp-z", msg.c_str(), 0);
++#endif
+ }
+ 
+ static void setupWindowIcon(const Config &conf, SDL_Window *win) {
+@@ -233,13 +243,23 @@ static SDL_Window *initVideo(const Config &conf) {
+ 
+   SDL_GL_SetAttribute(SDL_GL_CONTEXT_PROFILE_MASK, SDL_GetHintBoolean(SDL_HINT_OPENGL_ES_DRIVER, SDL_FALSE) ? SDL_GL_CONTEXT_PROFILE_ES : SDL_GL_CONTEXT_PROFILE_CORE | SDL_GL_CONTEXT_PROFILE_COMPATIBILITY);
+ 
++#ifdef __PS4__
++  /* One full-screen 1080p surface; mkxp-z scales the game screen into it. */
++  SDL_Window *window = SDL_CreateWindow(conf.windowTitle.c_str(), 0, 0, 1920, 1080, winFlags);
++#else
+   SDL_Window *window = SDL_CreateWindow(conf.windowTitle.c_str(), SDL_WINDOWPOS_UNDEFINED, SDL_WINDOWPOS_UNDEFINED, conf.defScreenW, conf.defScreenH, winFlags);
++#endif
+   if (window == nullptr) {
+     SDL_QuitSubSystem(SDL_INIT_VIDEO);
+   }
+   return window;
+ }
+ 
++#ifdef __PS4__
++/* the real main() is in ps4/ps4.cpp: it sets up klog and never lets the process call exit() */
++#define main mkxpz_main
++#endif
++
+ int main(int argc, char *argv[]) {
+     SDL_SetHint(SDL_HINT_VIDEO_MINIMIZE_ON_FOCUS_LOSS, "0");
+     SDL_SetHint(SDL_HINT_ACCELEROMETER_AS_JOYSTICK, "0");
+@@ -705,7 +725,12 @@ int main(int argc, char *argv[]) {
+ #endif
+ 
+     /* Start RGSS thread */
++#ifdef __PS4__
++    /* Ruby runs on this thread; the PS4's default pthread stack is far too small */
++    SDL_Thread *rgssThread = SDL_CreateThreadWithStackSize(rgssThreadFun, "rgss", 16 * 1024 * 1024, &rtData);
++#else
+     SDL_Thread *rgssThread = SDL_CreateThread(rgssThreadFun, "rgss", &rtData);
++#endif
+ 
+     /* Start event processing */
+     eventThread.process(rtData);
+@@ -730,15 +755,16 @@ int main(int argc, char *argv[]) {
+     if (rtData.rqTermAck)
+       SDL_WaitThread(rgssThread, 0);
+     else
+-      SDL_ShowSimpleMessageBox(
+-          SDL_MESSAGEBOX_ERROR, conf.game.title.c_str(),
+-          std::string("The RGSS script seems to be stuck. "+conf.game.title+" will now force quit.").c_str(),
+-          win);
++      showInitError(std::string("The RGSS script seems to be stuck. "+conf.game.title+" will now force quit."));
+ 
+     if (!rtData.rgssErrorMsg.empty()) {
++#ifdef __PS4__
++      showInitError(rtData.rgssErrorMsg);
++#else
+       Debug() << rtData.rgssErrorMsg;
+       SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, conf.game.title.c_str(),
+                                rtData.rgssErrorMsg.c_str(), win);
++#endif
+     }
+ 
+     if (rtData.glContext)
+diff --git a/src/meson.build b/src/meson.build
+index e7beefb3..e390c2b6 100755
+--- a/src/meson.build
++++ b/src/meson.build
+@@ -1198,7 +1198,11 @@ if not ruby.found()
+ endif
+ global_dependencies += ruby
+ 
+-if host_system in ['windows', 'cygwin']
++if compilers['cpp'].get_define('__PS4__') != ''
++    # PS4: the exit syscall gets the app killed (SIGSYS); src/ps4/ps4.cpp turns every exit into
++    # sceSystemServiceLoadExec("EXIT"). Only for the final link: meson's link checks have no __wrap_exit.
++    global_link_args += ['-Wl,--wrap=exit', '-Wl,--wrap=_exit', '-Wl,--wrap=_Exit']
++elif host_system in ['windows', 'cygwin']
+     global_link_args += ['-static-libgcc', '-static-libstdc++', '-Wl,-Bstatic', '-lpthread', '-Wl,-Bdynamic', '-Wl,--stack=0x200000']
+ else
+     global_link_args += ['-static-libstdc++']
+@@ -1287,6 +1291,8 @@ main_source = files(
+     'net/net.cpp',
+ 
+     host_system == 'darwin' ? 'system/systemImplApple.mm' : 'system/systemImpl.cpp',
++
++    'ps4/ps4.cpp',
+ )
+ 
+ global_sources += main_source
+diff --git a/src/ps4/ps4.cpp b/src/ps4/ps4.cpp
+new file mode 100644
+index 00000000..da776ab7
+--- /dev/null
++++ b/src/ps4/ps4.cpp
+@@ -0,0 +1,143 @@
++/*
++** ps4.cpp
++**
++** PS4 (OpenOrbis/PacBrew) platform glue for mkxp-z: the real main(), logging to klog, and exits.
++**
++** mkxp-z is free software: you can redistribute it and/or modify
++** it under the terms of the GNU General Public License as published by
++** the Free Software Foundation, either version 2 of the License, or
++** (at your option) any later version.
++*/
++
++#ifdef __PS4__
++
++#include "ps4.h"
++
++#include <SDL_hints.h>
++
++#include <cerrno>
++#include <cstdarg>
++#include <cstdio>
++#include <cstring>
++#include <fcntl.h>
++#include <pthread.h>
++#include <sys/stat.h>
++#include <unistd.h>
++
++#include <orbis/libkernel.h>
++#include <orbis/Sysmodule.h>
++#include <orbis/SystemService.h>
++
++/* main.cpp's main(), renamed (see the #define there) */
++int mkxpz_main(int argc, char *argv[]);
++
++extern "C" void mkxpz_ps4_log(const char *msg) {
++    char buf[1024];
++    snprintf(buf, sizeof(buf), "<mkxp-z> %s\n", msg);
++    sceKernelDebugOutText(0, buf);
++}
++
++extern "C" void mkxpz_ps4_logf(const char *fmt, ...) {
++    char buf[960];
++    va_list ap;
++    va_start(ap, fmt);
++    vsnprintf(buf, sizeof(buf), fmt, ap);
++    va_end(ap);
++    mkxpz_ps4_log(buf);
++}
++
++extern "C" void mkxpz_ps4_notify(const char *msg) {
++    mkxpz_ps4_logf("NOTIFY %s", msg);
++    OrbisNotificationRequest req;
++    memset(&req, 0, sizeof(req));
++    req.type = NotificationRequest;
++    req.targetId = -1;
++    strncpy(req.message, msg, sizeof(req.message) - 1);
++    sceKernelSendNotificationRequest(0, &req, sizeof(req), 0);
++}
++
++extern "C" void mkxpz_ps4_exit(int status) {
++    static volatile int exiting = 0;
++    if (!exiting) {
++        exiting = 1;
++        mkxpz_ps4_logf("exit(%d)", status);
++        fflush(stdout);
++        fflush(stderr);
++        usleep(200 * 1000); /* let the stdout/stderr pump reach klog */
++        sceSystemServiceLoadExec("EXIT", nullptr);
++    }
++    for (;;)
++        sleep(1);
++}
++
++/* Anything that still calls exit()/_exit()/_Exit() (Ruby's exit!/abort, libc++ terminate paths,
++ * crt1 after main returns) ends up here instead of the exit syscall (linked with --wrap). */
++extern "C" __attribute__((noreturn)) void __wrap_exit(int status) { mkxpz_ps4_exit(status); }
++extern "C" __attribute__((noreturn)) void __wrap__exit(int status) { mkxpz_ps4_exit(status); }
++extern "C" __attribute__((noreturn)) void __wrap__Exit(int status) { mkxpz_ps4_exit(status); }
++
++/* stdout + stderr -> klog, one line at a time (Ruby's warnings, puts/p/print, exceptions) */
++static int g_pipe[2] = {-1, -1};
++
++static void *pumpThread(void *) {
++    char line[900];
++    size_t n = 0;
++    char c;
++    while (read(g_pipe[0], &c, 1) == 1) {
++        if (c == '\n' || n == sizeof(line) - 1) {
++            line[n] = 0;
++            mkxpz_ps4_logf("| %s", line);
++            n = 0;
++        } else if (c != '\r') {
++            line[n++] = c;
++        }
++    }
++    return nullptr;
++}
++
++static void captureStdio() {
++    if (pipe(g_pipe) != 0) {
++        mkxpz_ps4_logf("stdio capture: pipe failed (errno %d)", errno);
++        return;
++    }
++    if (dup2(g_pipe[1], 1) < 0 || dup2(g_pipe[1], 2) < 0) {
++        mkxpz_ps4_logf("stdio capture: dup2 failed (errno %d)", errno);
++        return;
++    }
++    setvbuf(stdout, nullptr, _IOLBF, 0);
++    setvbuf(stderr, nullptr, _IONBF, 0);
++    pthread_t t;
++    pthread_create(&t, nullptr, pumpThread, nullptr);
++}
++
++static bool fileExists(const char *path) {
++    struct stat st;
++    return stat(path, &st) == 0 && S_ISREG(st.st_mode);
++}
++
++int main(int, char **) {
++    /* LoadExec("EXIT") lives in libSceSystemService, which isn't loaded until SDL's video init;
++     * load it first so every exit path works. */
++    int rc = sceSysmoduleLoadModuleInternal(ORBIS_SYSMODULE_INTERNAL_SYSTEM_SERVICE);
++    mkxpz_ps4_logf("mkxp-z PS4 starting (SystemService module: 0x%x)", rc);
++    captureStdio();
++
++    /* mkxp-z compiles its GLSL shaders at run time: that needs the devkit Piglet + shader
++     * compiler modules (user-supplied, not redistributable). */
++    if (!fileExists(MKXPZ_PS4_MODULES_DIR "/libScePigletv2VSH.sprx") ||
++        !fileExists(MKXPZ_PS4_MODULES_DIR "/libSceShaccVSH.sprx")) {
++        mkxpz_ps4_notify("mkxp-z: shader compiler modules missing in " MKXPZ_PS4_MODULES_DIR
++                         " (libScePigletv2VSH.sprx, libSceShaccVSH.sprx)");
++        sleep(5);
++        mkxpz_ps4_exit(1);
++    }
++    SDL_SetHint(SDL_HINT_PS4_PIGLET_MODULES_PATH, MKXPZ_PS4_MODULES_DIR);
++
++    /* The PS4 crt passes no usable argv; mkxp-z reads argv[0] and argv[1..] */
++    static char arg0[] = "/app0/eboot.bin";
++    static char *argv[] = {arg0, nullptr};
++    int status = mkxpz_main(1, argv);
++    mkxpz_ps4_exit(status);
++}
++
++#endif /* __PS4__ */
+diff --git a/src/ps4/ps4.h b/src/ps4/ps4.h
+new file mode 100644
+index 00000000..2751c041
+--- /dev/null
++++ b/src/ps4/ps4.h
+@@ -0,0 +1,41 @@
++/*
++** ps4.h
++**
++** PS4 (OpenOrbis/PacBrew) platform glue for mkxp-z.
++**
++** mkxp-z is free software: you can redistribute it and/or modify
++** it under the terms of the GNU General Public License as published by
++** the Free Software Foundation, either version 2 of the License, or
++** (at your option) any later version.
++*/
++
++#ifndef MKXPZ_PS4_H
++#define MKXPZ_PS4_H
++
++#ifdef __PS4__
++
++#ifdef __cplusplus
++extern "C" {
++#endif
++
++/* Default locations on the console (writable /data, set up by the user over FTP). */
++#define MKXPZ_PS4_DATA_DIR "/data/mkxp-z"
++#define MKXPZ_PS4_MODULES_DIR MKXPZ_PS4_DATA_DIR "/modules"
++
++/* One line to the kernel log (klog, port 3232), prefixed with "<mkxp-z> ". */
++void mkxpz_ps4_log(const char *msg);
++void mkxpz_ps4_logf(const char *fmt, ...) __attribute__((format(printf, 1, 2)));
++
++/* On-screen system notification (also logged). */
++void mkxpz_ps4_notify(const char *msg);
++
++/* Leaves the app the way the PS4 expects (sceSystemServiceLoadExec "EXIT"); never returns.
++ * The plain exit syscall makes libkernel kill the process with SIGSYS. */
++__attribute__((noreturn)) void mkxpz_ps4_exit(int status);
++
++#ifdef __cplusplus
++}
++#endif
++
++#endif /* __PS4__ */
++#endif /* MKXPZ_PS4_H */
+diff --git a/src/util/debugwriter.h b/src/util/debugwriter.h
+index da128256..1144290b 100644
+--- a/src/util/debugwriter.h
++++ b/src/util/debugwriter.h
+@@ -30,6 +30,10 @@
+ #include <android/log.h>
+ #endif
+ 
++#ifdef __PS4__
++#include "ps4/ps4.h"
++#endif
++
+ 
+ /* A cheap replacement for qDebug() */
+ 
+@@ -63,6 +67,8 @@ public:
+ 	{
+ #ifdef __ANDROID__
+ 		__android_log_write(ANDROID_LOG_DEBUG, "mkxp", buf.str().c_str());
++#elif defined(__PS4__)
++		mkxpz_ps4_log(buf.str().c_str()); /* straight to klog, not through the stderr pipe */
+ #else
+ 		std::cerr << buf.str() << std::endl;
+ #endif
+-- 
+2.43.0
+

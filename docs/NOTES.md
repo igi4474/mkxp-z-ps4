@@ -316,3 +316,33 @@ report during the run: eboot.bin FMEM 23.3 MB of a 2655.5 MB budget. Ruby `sleep
   `typedef struct _TTF_Font TTF_Font`. Tests now use `struct TTF_Font *` / `struct _TTF_Font *` in C++
   (upstreamable).
 - First full build: 110/110, eboot.bin 19 MB, create-fself OK.
+- **PS4 entry point** (`src/ps4/ps4.cpp` in the mkxp-z branch): the real main() loads SystemService
+  first (LoadExec needs it), pipes stdout+stderr into klog (`<mkxp-z> | ...`), refuses to start
+  without the Piglet/Shacc modules in /data/mkxp-z/modules (notification), sets
+  SDL_HINT_PS4_PIGLET_MODULES_PATH, passes argv {"/app0/eboot.bin"} and never returns:
+  mkxpz_ps4_exit() = LoadExec("EXIT"). exit/_exit/_Exit are --wrap'ed to it for the final link only
+  (src/meson.build; crt1.o calls exit, so meson's link checks can't have the wrap). Verified: 0 direct
+  calls to exit left in the ELF. Debug() writes straight to klog. Window is always 1920x1080 (the PS4
+  SDL driver sizes the EGL surface from the window); RGSS thread gets a 16 MB stack
+  (SDL_CreateThreadWithStackSize). SDL has no message boxes on PS4: init errors and RGSS msgbox go to
+  klog + a notification (TODO: an in-game dialog).
+- Package: scripts/make-pkg.sh -> title ID MKXZ00001, ~/ps4/out/MkxpZ + .pkg; ships package/mkxp.json
+  as /app0/mkxp.json (gameFolder /data/mkxp-z/game, dataPathOrg mkxp-z, vsync, smoothScaling).
+  icon0.png = mkxp-z's icon scaled 2x by scripts/png2x.py (no PIL/ImageMagick here).
+- **Test game** tools/testgame (make-testgame.py writes Game.ini + Data/Scripts.rvdata2 by hand-encoding
+  Ruby Marshal 4.8 + zlib; host Ruby has no zlib): no RTP, ~22 checks of shader-backed features (hue,
+  blur, tone, wave, transition...), save/load, SE/BGM (generated WAVs), then an interactive screen.
+
+### musl functions that are ENOSYS stubs on PS4 (audit, session 4)
+Intersected musl's PS4 `ENOSYS` branches with the libc.a members linked into mkxp-z (link map):
+getcwd (always ENOSYS: __getcwd is exported only by libkernel_sys, and the PS4 musl makes no direct
+syscalls), fstatat, readlink, umask, uname, times, chown/fchown/lchown, link/symlink, faccessat,
+fchmodat, utimensat, mknod, getpgid/setsid/..., mremap, sched affinity, dup3, getrandom, chroot.
+realpath isn't a stub but needs /proc/self/fd (O_PATH + readlink) -> always fails.
+Fixed (compat/cwd.c, ps4compat Version 4): chdir wrapped to track the absolute normalized cwd
+(process starts assumed at "/", mkxp-z chdirs to /app0/ then gameFolder), getcwd from it (NULL-buf
+malloc + ERANGE semantics), realpath lexical + stat (no symlinks on /data or /app0), fstatat for
+AT_FDCWD/absolute. Host unit test of the normalization passes. Ruby rebuilt with
+ac_cv_func_fstatat=no so Dir.glob (VX Ace save screens) uses opendir/stat instead of
+openat+fdopendir+fstatat(dirfd). Verified in the ELF: all getcwd/realpath/chdir callers -> __wrap_*.
+Left alone (rare in RGSS): umask, uname, times, chown, links, utime, access via faccessat.

@@ -1,0 +1,16 @@
+// mkxp-z PS4: base configuration, shipped in the package (/app0/mkxp.json).
+// Put the game (folder with Game.ini) into /data/mkxp-z/game over FTP.
+// A game's own mkxp.json in /data/mkxp-z/<Game Title>/ can override these.
+{
+    "gameFolder": "/data/mkxp-z/game",
+    "dataPathOrg": "mkxp-z",
+
+    // the PS4 window is always 1920x1080; the game screen is scaled into it
+    "winResizable": false,
+    "fixedAspectRatio": true,
+    "smoothScaling": 1,
+    "vsync": true,
+
+    // no keyboard on the console: F1 (settings) and F12 (reset) can't be pressed anyway
+    "enableReset": false
+}
