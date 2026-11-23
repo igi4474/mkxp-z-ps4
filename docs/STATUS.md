@@ -15,6 +15,22 @@ Last update: 2026-11-23 (session 4, phase 5 test game PASSED on hardware: 22/22,
   patches/mkxp-z (branch `ps4` of ~/ps4/src/mkxp-z), package scripts/make-pkg.sh (MKXZ00001), test game
   tools/testgame -> /data/mkxp-z/game. See NOTES "Phase 5".
 
+## Session 4 log (2026-11-23)
+- Built mkxp-z for PS4: meson cross file + scripts/ps4-cc (direct ld.lld link), FluidSynth added to
+  build-deps, gl.pc placeholder, platform fixes (libc++ undefines __FreeBSD__ -> __PS4__ checks).
+- PS4 entry point src/ps4/ps4.cpp (klog, LoadExec exit + exit wraps, Piglet modules hint, HOME/USER,
+  terminate handler, fs probe), 1080p window, 16 MB RGSS stack, message boxes -> notifications.
+- ps4compat v5 (compat/cwd.c): tracked cwd, getcwd, realpath, fstatat, and absolute paths for every
+  path-taking libkernel call (the PS4 kernel rejects relative paths with EINVAL). Ruby rebuilt
+  without fstatat.
+- extra_shaders disabled (Shacc runs out of memory on xbrz.frag).
+- Piglet texture-upload hazard: ring of 64 upload scratch textures (SharedState::uploadScratch).
+- Hardware runs 1-6 (klog ~/ps4/logs/klog-mkxp.txt): run 6 = test game 22/22, ~57 fps, smooth,
+  correct 1412x1080 pillarbox, clean exit. Package: Desktop\ps4-builds\phase5\
+  IV0001-MKXZ00001_00-MKXPZPS400000000.pkg. Test game is still in /data/mkxp-z/game.
+- klog capture stopped at end of session (next session: start one new nc capture before the user
+  launches, never probe the port).
+
 ## Waiting on the user
 A real VX Ace game to try (put in /data/mkxp-z/game; FTP upload is allowed).
 
