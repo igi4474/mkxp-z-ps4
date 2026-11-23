@@ -401,3 +401,8 @@ and the XP tilemap atlas lanes, which had the same hazard via globalTex). glFini
 reused within 150 ms (a single frame doing > 64 uploads). The TEX helper glFinish is gone.
 Also logs "Screen: drawable WxH game WxH -> scaled WxH at x,y" (user sees ~25-30 game px missing on
 the left and the bottom line touching the bottom edge; pillarboxing should make that impossible).
+
+### mkxp-z run 6: PHASE 5 TEST PASSED
+22/22 checks, 55-60 fps, smooth (user), no crash, clean exit(0) via LoadExec. Screen: drawable
+1920x1080, game 544x416 -> scaled 1412x1080 at 254,0 (correct pillarbox), so the "cut-off left edge"
+in the photos is not the render (photo framing / TV).
