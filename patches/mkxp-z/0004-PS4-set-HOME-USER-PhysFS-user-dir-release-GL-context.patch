@@ -1,0 +1,57 @@
+From 5ac9e9952aa628245b927a01f5754f498e6ffcba Mon Sep 17 00:00:00 2001
+From: igi4474 <igi4474@users.noreply.github.com>
+Date: Mon, 23 Nov 2026 16:45:12 +0100
+Subject: [PATCH 4/4] PS4: set HOME/USER (PhysFS user dir), release GL context
+ before deleting it
+
+---
+ src/main.cpp    | 7 ++++++-
+ src/ps4/ps4.cpp | 6 ++++++
+ 2 files changed, 12 insertions(+), 1 deletion(-)
+
+diff --git a/src/main.cpp b/src/main.cpp
+index 4d359ed5..3723d86a 100644
+--- a/src/main.cpp
++++ b/src/main.cpp
+@@ -767,8 +767,13 @@ int main(int argc, char *argv[]) {
+ #endif
+     }
+ 
+-    if (rtData.glContext)
++    if (rtData.glContext) {
++#ifdef __PS4__
++      /* Piglet complains when a context is destroyed while still current */
++      SDL_GL_MakeCurrent(win, nullptr);
++#endif
+       SDL_GL_DeleteContext(rtData.glContext);
++    }
+ 
+     /* Clean up any remainin events */
+     eventThread.cleanup();
+diff --git a/src/ps4/ps4.cpp b/src/ps4/ps4.cpp
+index 9ea7255a..783e0829 100644
+--- a/src/ps4/ps4.cpp
++++ b/src/ps4/ps4.cpp
+@@ -19,6 +19,7 @@
+ #include <cstdarg>
+ #include <cstdio>
+ #include <cstring>
++#include <cstdlib>
+ #include <fcntl.h>
+ #include <pthread.h>
+ #include <sys/stat.h>
+@@ -201,6 +202,11 @@ int main(int, char **) {
+     }
+     SDL_SetHint(SDL_HINT_PS4_PIGLET_MODULES_PATH, MKXPZ_PS4_MODULES_DIR);
+ 
++    /* No environment and no /etc/passwd on PS4: PhysFS's user dir falls back to getpwuid() and
++     * PHYSFS_init() fails without $HOME (run 2: "Error initializing PhysFS: unknown error"). */
++    setenv("HOME", MKXPZ_PS4_DATA_DIR, 1);
++    setenv("USER", "ps4", 1);
++
+     /* The PS4 crt passes no usable argv; mkxp-z reads argv[0] and argv[1..] */
+     static char arg0[] = "/app0/eboot.bin";
+     static char *argv[] = {arg0, nullptr};
+-- 
+2.43.0
+

@@ -356,3 +356,13 @@ before the stderr pump thread runs). Fixes for run 2: ps4compat v5 makes relativ
 (tracked cwd) for every path-taking libkernel import (open stat lstat access mkdir rmdir unlink rename
 chmod truncate utimes); std::set_terminate handler logs the exception type + what() and exits
 cleanly; a startup probe logs what raw libkernel chdir/lstat/open do with relative paths, and readdir.
+
+### mkxp-z run 2 (klog-mkxp.txt lines ~1291-1350)
+Probe: raw libkernel chdir("/app0") = 0, but lstat/open of a *relative* path -> EINVAL (22); absolute
+paths fine; readdir works (d_type set). So the PS4 kernel rejects relative paths outright: the v5
+absolute-path wrappers are required, not just a workaround. With them: config read OK, Piglet +
+Shacc loaded and patched, window + GLES context ("OpenGL ES 2.0 Piglet", GLSL ES 2.0), OpenAL device
+(ALC_SOFT_pause_device), RGSS 3 detected, clean LoadExec exit. Then "Error initializing PhysFS:
+unknown error": no $HOME, so PhysFS's user dir uses getpwuid() (no /etc/passwd). ps4.cpp now sets
+HOME=/data/mkxp-z and USER=ps4. Harmless: glGenerateTextureMipmap missing in Piglet; "[PIG] destroyed
+context while still current" at exit (now MakeCurrent(NULL) first).
