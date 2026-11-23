@@ -1,0 +1,105 @@
+From 3303724bd9634125a11eb3aeed11b7595c39e743 Mon Sep 17 00:00:00 2001
+From: igi4474 <igi4474@users.noreply.github.com>
+Date: Mon, 23 Nov 2026 16:42:49 +0100
+Subject: [PATCH 3/3] PS4: log uncaught exceptions, filesystem probe at startup
+
+---
+ src/ps4/ps4.cpp | 68 +++++++++++++++++++++++++++++++++++++++++++++++++
+ 1 file changed, 68 insertions(+)
+
+diff --git a/src/ps4/ps4.cpp b/src/ps4/ps4.cpp
+index da776ab7..9ea7255a 100644
+--- a/src/ps4/ps4.cpp
++++ b/src/ps4/ps4.cpp
+@@ -23,6 +23,11 @@
+ #include <pthread.h>
+ #include <sys/stat.h>
+ #include <unistd.h>
++#include <dirent.h>
++#include <exception>
++#include <typeinfo>
++#include <cxxabi.h>
++#include <string>
+ 
+ #include <orbis/libkernel.h>
+ #include <orbis/Sysmodule.h>
+@@ -110,6 +115,67 @@ static void captureStdio() {
+     pthread_create(&t, nullptr, pumpThread, nullptr);
+ }
+ 
++/* Uncaught C++ exception: log what it was (libc++abi's default handler writes to stderr and
++ * abort()s before the stderr pump runs, run 1), then leave cleanly. */
++static void terminateHandler() {
++    const char *type = "?";
++    std::string what = "(not a std::exception)";
++    if (std::type_info *t = abi::__cxa_current_exception_type())
++        type = t->name();
++    if (std::exception_ptr ep = std::current_exception()) {
++        try {
++            std::rethrow_exception(ep);
++        } catch (const std::exception &e) {
++            what = e.what();
++        } catch (...) {
++        }
++    } else {
++        what = "(no active exception)";
++    }
++    mkxpz_ps4_logf("std::terminate: uncaught exception %s: %s", type, what.c_str());
++    mkxpz_ps4_notify(("mkxp-z: uncaught exception: " + what).substr(0, 500).c_str());
++    sleep(3);
++    mkxpz_ps4_exit(134);
++}
++
++/* What the kernel itself does with cwd/relative paths (raw libkernel calls, bypassing the
++ * ps4compat wrappers that make paths absolute). */
++extern "C" int __real_chdir(const char *);
++extern "C" int __real_lstat(const char *, struct stat *);
++extern "C" int __real_open(const char *, int, ...);
++static void probeFilesystem() {
++    struct stat st;
++    int r, e;
++    r = __real_chdir("/app0"); e = errno;
++    mkxpz_ps4_logf("probe: raw chdir(/app0) = %d errno %d", r, r ? e : 0);
++    r = __real_lstat("mkxp.json", &st); e = errno;
++    mkxpz_ps4_logf("probe: raw lstat(mkxp.json) = %d errno %d", r, r ? e : 0);
++    r = __real_open("mkxp.json", O_RDONLY); e = errno;
++    mkxpz_ps4_logf("probe: raw open(mkxp.json) = %d errno %d", r, r < 0 ? e : 0);
++    if (r >= 0) close(r);
++    r = __real_lstat("/app0/mkxp.json", &st); e = errno;
++    mkxpz_ps4_logf("probe: raw lstat(/app0/mkxp.json) = %d errno %d size %lld", r, r ? e : 0, r ? -1LL : (long long)st.st_size);
++    r = __real_lstat("/data/mkxp-z/game/Game.ini", &st); e = errno;
++    mkxpz_ps4_logf("probe: raw lstat(/data/mkxp-z/game/Game.ini) = %d errno %d", r, r ? e : 0);
++    if (DIR *d = opendir("/data/mkxp-z/game")) {
++        std::string names;
++        while (struct dirent *de = readdir(d)) {
++            names += de->d_name;
++            names += de->d_type == DT_DIR ? "/ " : " ";
++        }
++        closedir(d);
++        mkxpz_ps4_logf("probe: readdir(/data/mkxp-z/game): %s", names.c_str());
++    } else {
++        mkxpz_ps4_logf("probe: opendir(/data/mkxp-z/game) failed errno %d", errno);
++    }
++    /* through the wrappers: tracked cwd */
++    r = chdir("/app0"); e = errno;
++    char cwd[256] = "";
++    getcwd(cwd, sizeof(cwd));
++    r = lstat("mkxp.json", &st);
++    mkxpz_ps4_logf("probe: wrapped chdir(/app0) -> getcwd %s, lstat(mkxp.json) = %d errno %d", cwd, r, r ? errno : 0);
++}
++
+ static bool fileExists(const char *path) {
+     struct stat st;
+     return stat(path, &st) == 0 && S_ISREG(st.st_mode);
+@@ -121,6 +187,8 @@ int main(int, char **) {
+     int rc = sceSysmoduleLoadModuleInternal(ORBIS_SYSMODULE_INTERNAL_SYSTEM_SERVICE);
+     mkxpz_ps4_logf("mkxp-z PS4 starting (SystemService module: 0x%x)", rc);
+     captureStdio();
++    std::set_terminate(terminateHandler);
++    probeFilesystem();
+ 
+     /* mkxp-z compiles its GLSL shaders at run time: that needs the devkit Piglet + shader
+      * compiler modules (user-supplied, not redistributable). */
+-- 
+2.43.0
+

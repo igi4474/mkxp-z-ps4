@@ -132,3 +132,52 @@ int __wrap_fstatat(int fd, const char *restrict path, struct stat *restrict st, 
 	errno = ENOSYS;   // relative to a directory fd: no way to get the fd's path on PS4
 	return -1;
 }
+
+// Relative paths -> absolute (against the tracked cwd) for every path-taking libkernel import the
+// mkxp-z ELF has, so nothing depends on how the PS4 kernel resolves relative paths (run 1:
+// lstat("mkxp.json") right after chdir("/app0/") failed with an error other than ENOENT).
+#include <stdarg.h>
+#include <sys/time.h>
+
+#define ABS_OR_FAIL(p, buf) \
+	char buf[PATH_MAX]; \
+	if ((p) && (p)[0] != '/' && (p)[0]) { if (make_abs((p), buf) != 0) return -1; (p) = buf; }
+
+int __real_open(const char *, int, ...);
+int __wrap_open(const char *path, int flags, ...) {
+	mode_t mode = 0;
+	if (flags & O_CREAT) {
+		va_list ap;
+		va_start(ap, flags);
+		mode = va_arg(ap, int);
+		va_end(ap);
+	}
+	ABS_OR_FAIL(path, abs);
+	return __real_open(path, flags, mode);
+}
+
+int __real_stat(const char *, struct stat *);
+int __real_lstat(const char *, struct stat *);
+int __real_access(const char *, int);
+int __real_mkdir(const char *, mode_t);
+int __real_rmdir(const char *);
+int __real_unlink(const char *);
+int __real_rename(const char *, const char *);
+int __real_chmod(const char *, mode_t);
+int __real_truncate(const char *, off_t);
+int __real_utimes(const char *, const struct timeval *);
+
+int __wrap_stat(const char *p, struct stat *st) { ABS_OR_FAIL(p, a); return __real_stat(p, st); }
+int __wrap_lstat(const char *p, struct stat *st) { ABS_OR_FAIL(p, a); return __real_lstat(p, st); }
+int __wrap_access(const char *p, int m) { ABS_OR_FAIL(p, a); return __real_access(p, m); }
+int __wrap_mkdir(const char *p, mode_t m) { ABS_OR_FAIL(p, a); return __real_mkdir(p, m); }
+int __wrap_rmdir(const char *p) { ABS_OR_FAIL(p, a); return __real_rmdir(p); }
+int __wrap_unlink(const char *p) { ABS_OR_FAIL(p, a); return __real_unlink(p); }
+int __wrap_chmod(const char *p, mode_t m) { ABS_OR_FAIL(p, a); return __real_chmod(p, m); }
+int __wrap_truncate(const char *p, off_t l) { ABS_OR_FAIL(p, a); return __real_truncate(p, l); }
+int __wrap_utimes(const char *p, const struct timeval *t) { ABS_OR_FAIL(p, a); return __real_utimes(p, t); }
+int __wrap_rename(const char *o, const char *n) {
+	ABS_OR_FAIL(o, a1);
+	ABS_OR_FAIL(n, a2);
+	return __real_rename(o, n);
+}

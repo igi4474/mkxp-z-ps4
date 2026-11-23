@@ -13,7 +13,8 @@ rm -f "$P/lib/libps4compat.a" && $AR rcs "$P/lib/libps4compat.a" "$LOG"/ps4compa
 # Raw ld.lld flags (the PS4 link calls ld.lld directly, not through clang):
 #  --wrap: Linux->FreeBSD clock IDs + fixed timer_create/clock_nanosleep (compat/clock_ids.c),
 #          signal numbers/flags/masks (compat/abi_signals.c), sysconf/rlimit/fcntl (compat/abi_misc.c),
-#          tracked cwd for chdir/getcwd + userspace realpath + fstatat(AT_FDCWD) (compat/cwd.c)
+#          tracked cwd for chdir/getcwd + userspace realpath + fstatat(AT_FDCWD), relative paths made
+#          absolute for every path-taking libkernel call (compat/cwd.c)
 #  -u __cxa_thread_atexit_impl: only weak refs exist, which never pull an archive member
 WRAP=""
 for s in clock_gettime clock_getres clock_settime clock_nanosleep pthread_condattr_setclock \
@@ -21,7 +22,8 @@ for s in clock_gettime clock_getres clock_settime clock_nanosleep pthread_condat
          sigaction signal kill raise pthread_kill sigaddset sigdelset sigismember sigprocmask \
          pthread_sigmask sigaltstack \
          sysconf getrlimit setrlimit fcntl \
-         chdir getcwd realpath fstatat; do WRAP="$WRAP --wrap=$s"; done
-printf 'prefix=%s\nlibdir=${prefix}/lib\nincludedir=${prefix}/include\n\nName: ps4compat\nDescription: ps4compat (PS4 static)\nVersion: 4\nRequires: \nLibs: -L${libdir} -lps4compat%s -u __cxa_thread_atexit_impl\nCflags: -I${includedir}\n' \
+         chdir getcwd realpath fstatat \
+         open stat lstat access mkdir rmdir unlink rename chmod truncate utimes; do WRAP="$WRAP --wrap=$s"; done
+printf 'prefix=%s\nlibdir=${prefix}/lib\nincludedir=${prefix}/include\n\nName: ps4compat\nDescription: ps4compat (PS4 static)\nVersion: 5\nRequires: \nLibs: -L${libdir} -lps4compat%s -u __cxa_thread_atexit_impl\nCflags: -I${includedir}\n' \
   "$P" "$WRAP" > "$P/lib/pkgconfig/ps4compat.pc"
 echo ">>> ps4compat built"

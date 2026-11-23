@@ -346,3 +346,13 @@ AT_FDCWD/absolute. Host unit test of the normalization passes. Ruby rebuilt with
 ac_cv_func_fstatat=no so Dir.glob (VX Ace save screens) uses opendir/stat instead of
 openat+fdopendir+fstatat(dirfd). Verified in the ELF: all getcwd/realpath/chdir callers -> __wrap_*.
 Left alone (rare in RGSS): umask, uname, times, chown, links, utime, access via faccessat.
+
+### mkxp-z run 1 (klog-mkxp.txt lines 574-650): abort in Config::read
+`<mkxp-z> mkxp-z PS4 starting` then SIGABRT (kill(pid, 6) from abort): std::terminate <-
+ghc::filesystem::status <- filesystemImpl::fileExists("mkxp.json") <- readConfFile <- Config::read.
+ghc throws when lstat fails with anything but ENOENT/ENOTDIR, so lstat of the *relative* path right
+after chdir("/app0/") failed with another errno (not logged: libc++abi prints to stderr and aborts
+before the stderr pump thread runs). Fixes for run 2: ps4compat v5 makes relative paths absolute
+(tracked cwd) for every path-taking libkernel import (open stat lstat access mkdir rmdir unlink rename
+chmod truncate utimes); std::set_terminate handler logs the exception type + what() and exits
+cleanly; a startup probe logs what raw libkernel chdir/lstat/open do with relative paths, and readdir.
