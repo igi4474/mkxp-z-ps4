@@ -1,0 +1,132 @@
+From 4cf09c821f2cd70c327aea9e05780b70a3a2cbd0 Mon Sep 17 00:00:00 2001
+From: igi4474 <igi4474@users.noreply.github.com>
+Date: Mon, 23 Nov 2026 20:57:01 +0100
+Subject: [PATCH 14/15] PS4: log GL buffer uploads with no live buffer bound +
+ deletes of bound buffers; malloc self-check
+
+---
+ src/display/gl/gl-fun.cpp | 71 +++++++++++++++++++++++++++++++++++++++
+ src/ps4/ps4.cpp           | 13 +++++++
+ 2 files changed, 84 insertions(+)
+
+diff --git a/src/display/gl/gl-fun.cpp b/src/display/gl/gl-fun.cpp
+index fb13dc4b..e72ee43b 100644
+--- a/src/display/gl/gl-fun.cpp
++++ b/src/display/gl/gl-fun.cpp
+@@ -74,6 +74,73 @@ gl.name = (type) SDL_GL_GetProcAddress("gl" #name EXT_SUFFIX);
+ #define EXC(msg) \
+ Exception(Exception::MKXPError, "%s", msg)
+ 
++#ifdef __PS4__
++/* PS4 diagnostics (session 5): Piglet logs "[PIG]E-glBufferData - Invalid buffer!" now and then.
++ * Find the call site and buffer state: log uploads with no live buffer bound (id + caller address,
++ * symbolize with eboot base 0x400000), and deletions of buffers that are still bound. */
++#include "debugwriter.h"
++#include <cstdio>
++
++typedef GLboolean (APIENTRYP PS4_PFNGLISBUFFERPROC)(GLuint);
++static _PFNGLBUFFERDATAPROC ps4RealBufferData;
++static _PFNGLBUFFERSUBDATAPROC ps4RealBufferSubData;
++static _PFNGLDELETEBUFFERSPROC ps4RealDeleteBuffers;
++static PS4_PFNGLISBUFFERPROC ps4IsBuffer;
++
++static GLint ps4BoundBuffer(GLenum target)
++{
++    GLint b = -1;
++    if (target == 0x8892)      gl.GetIntegerv(0x8894, &b); /* ARRAY_BUFFER_BINDING */
++    else if (target == 0x8893) gl.GetIntegerv(0x8895, &b); /* ELEMENT_ARRAY_BUFFER_BINDING */
++    return b;
++}
++
++static void ps4CheckUpload(const char *fn, GLenum target, long long off, long long size, void *caller)
++{
++    GLint b = ps4BoundBuffer(target);
++    if (b > 0 && (!ps4IsBuffer || ps4IsBuffer(b)))
++        return;
++    char buf[256];
++    snprintf(buf, sizeof(buf), "PS4 GL check: %s on invalid buffer: bound id %d (%s), target 0x%x, "
++             "offset %lld, size %lld, caller %p", fn, b, b > 0 ? "not a live buffer" : "nothing bound",
++             target, off, size, caller);
++    Debug() << buf;
++}
++
++static void APIENTRY ps4BufferData(GLenum t, GLsizeiptr s, const GLvoid *d, GLenum u)
++{
++    ps4CheckUpload("glBufferData", t, 0, s, __builtin_return_address(0));
++    ps4RealBufferData(t, s, d, u);
++}
++
++static void APIENTRY ps4BufferSubData(GLenum t, GLintptr o, GLsizeiptr s, const GLvoid *d)
++{
++    ps4CheckUpload("glBufferSubData", t, o, s, __builtin_return_address(0));
++    ps4RealBufferSubData(t, o, s, d);
++}
++
++static void APIENTRY ps4DeleteBuffers(GLsizei n, const GLuint *ids)
++{
++    GLint a = ps4BoundBuffer(0x8892), e = ps4BoundBuffer(0x8893);
++    for (GLsizei i = 0; i < n; ++i)
++        if (ids[i] && ((GLint)ids[i] == a || (GLint)ids[i] == e)) {
++            char buf[160];
++            snprintf(buf, sizeof(buf), "PS4 GL check: glDeleteBuffers deletes bound buffer %u (%s), caller %p",
++                     ids[i], (GLint)ids[i] == a ? "ARRAY" : "ELEMENT_ARRAY", __builtin_return_address(0));
++            Debug() << buf;
++        }
++    ps4RealDeleteBuffers(n, ids);
++}
++
++static void ps4InstallBufferChecks()
++{
++    ps4IsBuffer = (PS4_PFNGLISBUFFERPROC) SDL_GL_GetProcAddress("glIsBuffer");
++    ps4RealBufferData = gl.BufferData;       gl.BufferData = ps4BufferData;
++    ps4RealBufferSubData = gl.BufferSubData; gl.BufferSubData = ps4BufferSubData;
++    ps4RealDeleteBuffers = gl.DeleteBuffers; gl.DeleteBuffers = ps4DeleteBuffers;
++}
++#endif
++
+ void initGLFunctions()
+ {
+ #define EXT_SUFFIX ""
+@@ -198,4 +265,8 @@ void initGLFunctions()
+     
+     if (!gles || glMajor >= 3 || HAVE_EXT(OES_texture_npot))
+         gl.npot_repeat = true;
++
++#ifdef __PS4__
++    ps4InstallBufferChecks();
++#endif
+ }
+diff --git a/src/ps4/ps4.cpp b/src/ps4/ps4.cpp
+index 6755a162..7d22a763 100644
+--- a/src/ps4/ps4.cpp
++++ b/src/ps4/ps4.cpp
+@@ -20,6 +20,7 @@
+ #include <cstdio>
+ #include <cstring>
+ #include <cstdlib>
++#include <malloc.h>
+ #include <fcntl.h>
+ #include <pthread.h>
+ #include <sys/stat.h>
+@@ -187,6 +188,18 @@ int main(int, char **) {
+      * load it first so every exit path works. */
+     int rc = sceSysmoduleLoadModuleInternal(ORBIS_SYSMODULE_INTERNAL_SYSTEM_SERVICE);
+     mkxpz_ps4_logf("mkxp-z PS4 starting (SystemService module: 0x%x)", rc);
++
++    /* Allocator self-check: malloc_usable_size must come from ps4compat (Sony mspace), not musl */
++    {
++        static const size_t sizes[] = {1, 100, 4000, 1 << 20};
++        for (size_t n : sizes) {
++            void *p = malloc(n);
++            size_t u = malloc_usable_size(p);
++            mkxpz_ps4_logf("malloc self-check: malloc(%zu) usable %zu%s", n, u,
++                           (u < n || u > n + 65536) ? "  <-- WRONG" : "");
++            free(p);
++        }
++    }
+     captureStdio();
+     std::set_terminate(terminateHandler);
+     probeFilesystem();
+-- 
+2.43.0
+

@@ -1,0 +1,148 @@
+From dd1c873e9f20bc6109fe1a9637b6a99a52a6c1c9 Mon Sep 17 00:00:00 2001
+From: igi4474 <igi4474@users.noreply.github.com>
+Date: Mon, 23 Nov 2026 20:57:01 +0100
+Subject: [PATCH 15/15] PS4: RubyVM::InstructionSequence cache for script
+ sections (/data/mkxp-z/cache/<game>)
+
+---
+ binding/binding-mri.cpp | 102 ++++++++++++++++++++++++++++++++++++++++
+ 1 file changed, 102 insertions(+)
+
+diff --git a/binding/binding-mri.cpp b/binding/binding-mri.cpp
+index cb2b70d8..94887593 100644
+--- a/binding/binding-mri.cpp
++++ b/binding/binding-mri.cpp
+@@ -841,6 +841,20 @@ static VALUE evalHelper(evalArg *arg) {
+     return rb_funcall2(topSelf, rb_intern("eval"), ARRAY_SIZE(argv), argv);
+ }
+ 
++#ifdef __PS4__
++struct iseqRunArg {
++    VALUE string;
++    VALUE filename;
++    VALUE cachePath;
++};
++
++static VALUE iseqRunHelper(VALUE a) {
++    iseqRunArg *arg = (iseqRunArg *)a;
++    VALUE argv[] = {arg->string, arg->filename, arg->cachePath};
++    return rb_funcall2(rb_const_get(rb_cObject, rb_intern("PS4ISeqCache")), rb_intern("run"), 3, argv);
++}
++#endif
++
+ static VALUE evalString(VALUE string, VALUE filename, int *state) {
+     evalArg arg = {string, filename};
+     return rb_protect((VALUE(*)(VALUE))evalHelper, (VALUE)&arg, state);
+@@ -861,6 +875,11 @@ static void runCustomScript(const std::string &filename) {
+ RB_METHOD_GUARD(mriRgssMain) {
+     RB_UNUSED_PARAM;
+ 
++#ifdef __PS4__
++    if (rb_const_defined(rb_cObject, rb_intern("PS4ISeqCache")))
++        rb_funcall2(rb_const_get(rb_cObject, rb_intern("PS4ISeqCache")), rb_intern("summary"), 0, 0);
++#endif
++
+     /* Execute postload scripts */
+     const Config &conf = shState->rtData().config;
+     for (std::vector<std::string>::const_iterator i = conf.postloadScripts.begin();
+@@ -1038,6 +1057,75 @@ static void runRMXPScripts(BacktraceData &btData) {
+     
+ #ifdef __PS4__
+     Debug() << "scripts decoded:" << scriptCount << "at" << SDL_GetTicks() << "ms";
++
++    /* PS4: instruction-sequence cache. Compiling big games' scripts is slow on the PS4 CPU
++     * (BigGame: ~30 s, 70 MB of script text): compile each section once, store
++     * RubyVM::InstructionSequence#to_binary in /data/mkxp-z/cache/<game folder>/, and load that
++     * on later boots. Key = section index + crc32 + size of the script text (Ruby/ABI changes
++     * make load_from_binary raise -> recompile). /data/mkxp-z/no-iseq-cache disables it. */
++    std::string iseqCacheDir;
++    {
++        std::string folder = conf.gameFolder;
++        while (!folder.empty() && folder.back() == '/') folder.pop_back();
++        size_t slash = folder.find_last_of('/');
++        std::string base = (slash == std::string::npos) ? folder : folder.substr(slash + 1);
++        if (base.empty()) base = "game";
++        iseqCacheDir = std::string("/data/mkxp-z/cache/") + base;
++    }
++    static const char iseqHelper[] =
++        "module PS4ISeqCache\n"
++        "  @hits = 0; @misses = 0; @ms_load = 0.0; @ms_compile = 0.0\n"
++        "  @enabled = !File.exist?('/data/mkxp-z/no-iseq-cache')\n"
++        "  class << self; attr_reader :hits, :misses, :enabled; end\n"
++        "  def self.setup(dir)\n"
++        "    return unless @enabled\n"
++        "    ['/data/mkxp-z/cache', dir].each { |d| Dir.mkdir(d) unless File.directory?(d) }\n"
++        "  rescue Exception => e\n"
++        "    System.puts(\"[iseq] cache disabled: #{e.class}: #{e.message}\"); @enabled = false\n"
++        "  end\n"
++        "  def self.now() Process.clock_gettime(Process::CLOCK_MONOTONIC) end\n"
++        "  def self.run(src, fname, path)\n"
++        "    iseq = nil\n"
++        "    t0 = now\n"
++        "    if File.exist?(path)\n"
++        "      begin\n"
++        "        iseq = RubyVM::InstructionSequence.load_from_binary(File.binread(path))\n"
++        "        @hits += 1; @ms_load += (now - t0) * 1000\n"
++        "      rescue Exception => e\n"
++        "        System.puts(\"[iseq] bad cache file #{path}: #{e.class}: #{e.message}\"); iseq = nil\n"
++        "      end\n"
++        "    end\n"
++        "    unless iseq\n"
++        "      iseq = RubyVM::InstructionSequence.compile(src, fname, fname, 1)\n"
++        "      @misses += 1; @ms_compile += (now - t0) * 1000\n"
++        "      begin\n"
++        "        File.binwrite(path + '.tmp', iseq.to_binary)\n"
++        "        File.rename(path + '.tmp', path)\n"
++        "      rescue Exception => e\n"
++        "        System.puts(\"[iseq] can't write #{path}: #{e.class}: #{e.message}\")\n"
++        "      end\n"
++        "    end\n"
++        "    iseq.eval\n"
++        "  end\n"
++        "  def self.summary\n"
++        "    System.puts(\"[iseq] #{@hits} sections from cache (#{@ms_load.round} ms), #{@misses} compiled (#{@ms_compile.round} ms)\") if @enabled\n"
++        "  end\n"
++        "end\n";
++    bool iseqCacheOn = false;
++    {
++        int helperState = 0;
++        evalString(rb_utf8_str_new_cstr(iseqHelper), rb_utf8_str_new_cstr("ps4-iseq-cache"), &helperState);
++        if (!helperState) {
++            VALUE mod = rb_const_get(rb_cObject, rb_intern("PS4ISeqCache"));
++            VALUE dirArg = rb_utf8_str_new_cstr(iseqCacheDir.c_str());
++            rb_funcall2(mod, rb_intern("setup"), 1, &dirArg);
++            iseqCacheOn = RTEST(rb_funcall2(mod, rb_intern("enabled"), 0, 0));
++            Debug() << "[iseq] cache" << (iseqCacheOn ? iseqCacheDir.c_str() : "off");
++        } else {
++            Debug() << "[iseq] helper failed to load, cache off";
++            rb_set_errinfo(Qnil);
++        }
++    }
+ #endif
+     /* Execute preloaded scripts */
+     for (std::vector<std::string>::const_iterator i = conf.preloadScripts.begin();
+@@ -1108,7 +1196,21 @@ static void runRMXPScripts(BacktraceData &btData) {
+             size_t gcStart = rb_gc_count();
+             Debug() << "script" << buf << "(" << (long)RSTRING_LEN(scriptDecoded) << "bytes) at" << scriptStart << "ms";
+ #endif
++#ifdef __PS4__
++            if (!iseqCacheOn) {
++                evalString(string, fname, &state);
++            } else {
++                char cachePath[600];
++                snprintf(cachePath, sizeof(cachePath), "%s/%03ld-%08lx-%ld.iseq", iseqCacheDir.c_str(), i,
++                         (unsigned long)crc32(0, (const Bytef *)RSTRING_PTR(scriptDecoded),
++                                              (uInt)RSTRING_LEN(scriptDecoded)),
++                         (long)RSTRING_LEN(scriptDecoded));
++                iseqRunArg runArg = {string, fname, rb_utf8_str_new_cstr(cachePath)};
++                rb_protect(iseqRunHelper, (VALUE)&runArg, &state);
++            }
++#else
+             evalString(string, fname, &state);
++#endif
+ #ifdef __PS4__
+             if (SDL_GetTicks() - scriptStart >= 1000)
+                 Debug() << "script" << buf << "took" << (SDL_GetTicks() - scriptStart) << "ms," << (long)(rb_gc_count() - gcStart) << "GCs";
+-- 
+2.43.0
+

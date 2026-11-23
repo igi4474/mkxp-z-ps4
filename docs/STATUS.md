@@ -101,7 +101,24 @@ Last update: 2026-11-23 (session 5: first real VX Ace game, Win32API stubs)
   Sound_NewSample 64-317 ms + DecodeAll 15-284 ms, upload ~0, lookup ~10-20 ms; scales with file
   size -> unbuffered PhysFS reads (stb_vorbis reads bytes; one kernel read each).
 - Patch 0013: initReadOps calls PHYSFS_setBuffer(64 KB) for every opened file. ps4_hitch.rb [load]
-  data lines now include GC ms. Packaged 20:47. Run 13 pending.
+  data lines now include GC ms. Packaged 20:47 (never run; superseded).
+- Allocator audit (user asked): eboot malloc/free/calloc/realloc/memalign/posix_memalign -> PS4 musl
+  wrappers -> sceLibcMspace; C++ new/delete -> malloc/free; aligned_alloc not linked (would go to
+  __memalign -> mspace; musl memalign.c is #ifndef PS4_FLEXIBLE_MEMORY). musl lite_malloc
+  (__simple_malloc/__expand_heap) is linked but dead (weak malloc/calloc lose, 0 callers). ONLY bug:
+  musl malloc_usable_size.c unported (reads musl chunk header). No other lib references it.
+  -> compat/malloc_usable_size.c: resolves sceLibcMspaceMallocUsableSize at runtime (PacBrew's
+  SceLibcInternal stub lacks it) via module list + sceKernelDlsym; ps4.cpp logs a self-check.
+- Patch 0014: GL check wrappers (BufferData/BufferSubData log when no live buffer bound, with caller
+  address; DeleteBuffers logs deleting a bound buffer) - for "[PIG] Invalid buffer". Diagnostic.
+- Patch 0015: ISeq cache: each script section compiled once, to_binary -> /data/mkxp-z/cache/<game
+  folder>/<idx>-<crc32>-<size>.iseq, load_from_binary later (bad file -> recompile;
+  /data/mkxp-z/no-iseq-cache disables). Tested on PC (host Ruby 3.1): same semantics as eval (top-level
+  defs, reopen/alias, constants, self=main, __FILE__, SyntaxError). PC bench: 210 SkillWords compile
+  1699 ms vs load 111 ms; 208 Present 685 vs 30 ms. Summary "[iseq] ..." at rgss_main start.
+- Packaged 20:57. Run 13 pending: boot TWICE (1st fills cache, 2nd uses it).
+- Planned next: mimalloc benchmark for DataEx Marshal.load (musl reserves ~2.5 GB flexible memory
+  for the mspace up front -> mimalloc needs mi_manage_os_memory on a region or replace the wrapper).
 
 ## Waiting on the user
 Nothing. BigGame is in /data/mkxp-z/game and playable.
