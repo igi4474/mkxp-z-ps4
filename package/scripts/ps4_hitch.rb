@@ -57,3 +57,41 @@ end
 module PS4Hitch
   def self.reset() @last = now end
 end
+# slow asset loads (>= 15 ms): images, audio, data files
+module PS4Hitch
+  def self.load_log(kind, name, t0)
+    ms = ((now - t0) * 1000).round
+    System.puts("[load] #{kind} #{name} #{ms} ms") if ms >= 15
+  end
+end
+class Bitmap
+  alias_method :ps4_hitch_initialize, :initialize
+  def initialize(*a)
+    t0 = PS4Hitch.now
+    r = ps4_hitch_initialize(*a)
+    PS4Hitch.load_log("bitmap", a[0], t0) if a[0].is_a?(String)
+    r
+  end
+end
+class << Audio
+  [:bgm_play, :bgs_play, :me_play, :se_play].each do |m|
+    next unless method_defined?(m)
+    alias_method :"ps4_hitch_#{m}", m
+    define_method(m) do |*a, &b|
+      t0 = PS4Hitch.now
+      r = send(:"ps4_hitch_#{m}", *a, &b)
+      PS4Hitch.load_log(m, a[0], t0)
+      r
+    end
+  end
+end
+module Kernel
+  alias_method :ps4_hitch_load_data, :load_data
+  def load_data(*a)
+    t0 = PS4Hitch.now
+    r = ps4_hitch_load_data(*a)
+    PS4Hitch.load_log("data", a[0], t0)
+    r
+  end
+  private :load_data, :ps4_hitch_load_data
+end

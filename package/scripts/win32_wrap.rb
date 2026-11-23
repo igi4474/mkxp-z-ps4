@@ -352,6 +352,7 @@ class Win32API
 	NATIVE_ON_WINDOWS = true unless const_defined?("NATIVE_ON_WINDOWS")
 	TOLERATE_ERRORS = true unless const_defined?("TOLERATE_ERRORS")
 	LOG_NATIVE = false unless const_defined?("LOG_NATIVE")
+	PS4_LOGGED = {} unless const_defined?("PS4_LOGGED")
 
 	alias_method :mkxp_native_initialize, :initialize
 	def initialize(dll, func, *args)
@@ -397,8 +398,13 @@ class Win32API
 		end
 
 		if TOLERATE_ERRORS
-			System.puts("[Win32API] [#{@dll}:#{@func}] #{args.to_s[0, 160]}") if !@called  # PS4: short log
-			@called = true
+			# PS4: log each dll:func once (short). Games freeze their Win32API objects (WF-RGSS),
+			# so remember it in a class-level hash, not in an ivar (FrozenError).
+			key = "#{@dll}:#{@func}"
+			unless Win32API::PS4_LOGGED[key]
+				Win32API::PS4_LOGGED[key] = true
+				System.puts("[Win32API] [#{key}] #{args.to_s[0, 160]}")
+			end
 			return 0
 		else
 			raise RuntimeError, "[Win32API] [#{@dll}:#{@func}] #{args.to_s}"

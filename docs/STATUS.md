@@ -72,7 +72,16 @@ Last update: 2026-11-23 (session 5: first real VX Ace game, Win32API stubs)
   Packaged 19:34. 
 - Run 9: GAME RUNS in-game (New Game OK); user reports occasional hitches; nothing in klog.
   package/scripts/ps4_hitch.rb (TEMPORARY preload): logs frames > 50 ms with GC ms/runs/major +
-  600-frame summary (fps, worst, GC totals, heap). Packaged 19:45. Run 10 pending.
+  600-frame summary (fps, worst, GC totals, heap). Packaged 19:45. 
+- Run 10: hitches are NOT GC (0-1 ms GC in almost all slow frames): one-off 50-1000 ms frames in
+  certain map spots (first-time asset/map loads, then cached) + stretches of ~31-35 fps in some
+  areas. Heap ~9-10M live slots, minor GCs 30-150 ms, rare. 60 fps elsewhere.
+  Battle crash: some Ruby exception (unknown) -> WF-RGSS MessageBox.fatalerror -> our win32_wrap set
+  @called on a FROZEN Win32API -> FrozenError hid the real error. "[PIG]E-glBufferData - Invalid
+  buffer!" logged just before (investigate). Real error should be in /data/mkxp-z/game/errors.txt.
+- Fixes: win32_wrap logs once per dll:func in a class hash (no ivar); package/scripts/ps4_errlog.rb
+  (postloadScript) logs [fatal] class/message/backtrace before MessageBox.fatalerror; ps4_hitch.rb
+  also logs [load] bitmap/audio/load_data >= 15 ms. Packaged 20:03. Run 11 pending.
 
 ## Waiting on the user
 A real VX Ace game to try (put in /data/mkxp-z/game; FTP upload is allowed).
