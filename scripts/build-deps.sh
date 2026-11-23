@@ -17,6 +17,7 @@ P="$OPENORBIS/usr"
 LOG="${LOG:-$HOME/ps4/logs/mkxp-deps}"
 mkdir -p "$D/dl" "$LOG"
 "$HERE/scripts/fix-stub-sonames.sh"
+"$HERE/scripts/fix-toolchain-headers.sh"
 
 [ -d "$MKXPZ" ] || git clone -q https://github.com/mkxp-z/mkxp-z "$MKXPZ"
 git -C "$MKXPZ" checkout -q ae7e0c1d

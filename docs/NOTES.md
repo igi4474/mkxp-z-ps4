@@ -109,3 +109,43 @@ A read-only FTP search of /data, /user/app, /user/data, /mnt/usb0-1 found no oth
 Uploaded to /data/mkxp-z/modules/ (sizes on the console match). Note: GoldHEN's FTP server decrypts
 SELF/SPRX files on download (the copy starts with 7f 45 4c 46 and is larger), so a download can't be
 used to check the upload; compare the sizes in the FTP listing instead. Downloaded copies were deleted.
+
+## Phase 4: embedded Ruby (scripts/build-ruby.sh) — 2026-11-23
+
+- Host Ruby 3.1.3 (BASERUBY) built from the ruby-lang.org release tarball into ~/ps4/tools/hostruby
+  (sha256 5ea498a3..., from the ruby-lang.org release announcement). No bison/ruby on the host and no sudo:
+  the release tarball ships parse.c and configure.
+- PS4 Ruby: same tarball + mkxp-z's ruby-3.1 overlay (their regenerated configure) + all 28 mkxp-z
+  patches in wrap order (none touch parse.y, all apply cleanly). `.bundle/` removed: the release tarball
+  ships unpacked bundled gems (debug, rbs with C extensions); mkxp-z's git-based source has none.
+  --host=x86_64-pc-freebsd12 (matches libkernel's FreeBSD ABI) -> coroutine/amd64 (Fibers in asm),
+  thread_pthread, pthread_attr_get_np for stack bounds, RUBY_PLATFORM x86_64-freebsd12.
+- configure "something wrong with LDFLAGS": Ruby treats any linker stderr as failure; ps4vars.sh's
+  LDFLAGS has crt1.o commented out -> lld warns "cannot find entry symbol _start". Fixed by adding
+  crt1.o crti.o crtn.o (what the CMake toolchain links) to LDFLAGS for configure's link tests.
+- "thread model is missing": configure's FreeBSD branch decides pthread support from <osreldate.h>,
+  which PS4 doesn't have, and it overrides --enable-pthread -> rb_cv_enable_pthread_default=yes.
+  libpthread.a is musl's empty placeholder, so pthread_* resolve to libkernel.
+- Linux-only features musl's libc.a has but the PS4 kernel doesn't, forced off: memfd_create, eventfd,
+  getrandom, copy_file_range, pipe2, dup3, accept4, ppoll, prctl, posix_fadvise. (The PS4 musl uses
+  FreeBSD syscall numbers and has no entries for these, so they'd return ENOSYS; Ruby has fallbacks
+  for most, but nothing should depend on that.)
+- musl's <ucontext.h> describes the Linux register layout, the PS4 kernel delivers FreeBSD's ->
+  ucontext disabled; stack overflow is detected from the fault address only.
+- rb_cv_binary_elf=no: USE_ELF only enables addr2line.c (crash symbolizer; FreeBSD path needs
+  sys/sysctl.h). Crashes are symbolized on the PC from klog.
+- Toolchain header fixes (scripts/fix-toolchain-headers.sh, ABI-neutral): signal.h's sa_sigaction
+  macro named a non-existent union member; added <pthread_np.h> declaring FreeBSD _np functions
+  that libkernel exports (pthread_getthreadid_np etc.).
+- Extensions left out: io/console (termios winsize), socket (getipnodebyname, tcp_info), plus
+  openssl/readline/dbm/gdbm/pty/syslog. io/wait doesn't configure. Built: bigdecimal, cgi/escape,
+  continuation, coverage, date, digest/*, etc, fcntl, fiddle, io/nonblock, json, monitor, nkf,
+  objspace, pathname, psych, racc/cparse, rbconfig/sizeof, ripper, stringio, strscan, zlib.
+
+### OPEN QUESTION (to test on hardware): clock IDs
+musl's <time.h> defines CLOCK_MONOTONIC = 1 (Linux value). On PS4 musl doesn't implement
+clock_gettime (src/time/clock_gettime.c is #ifndef PS4), so calls go to libkernel, whose IDs are
+FreeBSD's: 1 = CLOCK_VIRTUAL, 4 = CLOCK_MONOTONIC. Same for pthread_condattr_setclock (libkernel).
+If confirmed, Ruby's timers/condvar timeouts and libc++ std::chrono::steady_clock (OpenAL Soft) use the
+wrong clock. SDL (gettimeofday) and EasyRPG (sceKernelGetProcessTime) don't use clock_gettime, so
+nothing proven on hardware covers this. tools/rubytest checks it.
