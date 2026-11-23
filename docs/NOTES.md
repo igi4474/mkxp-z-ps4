@@ -391,3 +391,13 @@ guarantees this). Vertex buffers are fine (lines were at the right y). Fix: glFi
 TexImage2D/TexSubImage2D on PS4 (TEX::syncBeforeUpload in gl-util.h, the only upload helpers).
 TODO if it costs too much: a ring of scratch textures instead of a full finish.
 Test-script bugs: help line overlapped the square; box.update missing (flash never ran).
+
+### mkxp-z run 5: text correct, but 39-42 fps with frequent hitches (was 56)
+glFinish on Piglet waits for roughly a whole frame (it drains up to the vsync'd swap): the test redraws
+~15 text lines every 30 frames -> ~15 lost frames per 30. Replaced by SharedState::uploadScratch():
+a ring of 64 scratch TEXFBOs (PS4 only) used for every CPU upload that is then drawn from: the
+bitmap blt-from-surface intermediary (draw_text) and ensureTexSize()+bindTex() (tainted-area text path
+and the XP tilemap atlas lanes, which had the same hazard via globalTex). glFinish only when a slot is
+reused within 150 ms (a single frame doing > 64 uploads). The TEX helper glFinish is gone.
+Also logs "Screen: drawable WxH game WxH -> scaled WxH at x,y" (user sees ~25-30 game px missing on
+the left and the bottom line touching the bottom edge; pillarboxing should make that impossible).

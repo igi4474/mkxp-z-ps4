@@ -1,7 +1,7 @@
 From 6cedbf2f2928bbdb349c72a93644641520caadea Mon Sep 17 00:00:00 2001
 From: igi4474 <igi4474@users.noreply.github.com>
 Date: Mon, 23 Nov 2026 16:58:15 +0100
-Subject: [PATCH 6/6] PS4: glFinish before texture uploads (Piglet doesn't
+Subject: [PATCH 6/7] PS4: glFinish before texture uploads (Piglet doesn't
  order uploads after queued draws)
 
 ---

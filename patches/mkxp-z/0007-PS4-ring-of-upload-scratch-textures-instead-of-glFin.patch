@@ -1,0 +1,209 @@
+From 217bdae9683582142f7c037d426b56af5414cd0b Mon Sep 17 00:00:00 2001
+From: igi4474 <igi4474@users.noreply.github.com>
+Date: Mon, 23 Nov 2026 17:07:30 +0100
+Subject: [PATCH 7/7] PS4: ring of upload scratch textures instead of glFinish
+ per upload; log screen geometry
+
+---
+ src/display/bitmap.cpp   |  7 +++++
+ src/display/gl/gl-util.h | 13 ---------
+ src/display/graphics.cpp |  4 +++
+ src/sharedstate.cpp      | 59 ++++++++++++++++++++++++++++++++++++++++
+ src/sharedstate.h        |  8 ++++++
+ 5 files changed, 78 insertions(+), 13 deletions(-)
+
+diff --git a/src/display/bitmap.cpp b/src/display/bitmap.cpp
+index 8dc9e900..f6be84d4 100644
+--- a/src/display/bitmap.cpp
++++ b/src/display/bitmap.cpp
+@@ -1999,10 +1999,17 @@ void Bitmap::stretchBlt(IntRect destRect,
+                 {
+                     /* Resizing or subImageFix involved: need to use intermediary TexFBO */
+                     TEXFBO *gpTF;
++#ifdef __PS4__
++                    if (unpack_subimage)
++                        gpTF = &shState->uploadScratch(sourceRect.w, sourceRect.h);
++                    else
++                        gpTF = &shState->uploadScratch(srcSurf->w, srcSurf->h);
++#else
+                     if (unpack_subimage)
+                         gpTF = &shState->gpTexFBO(sourceRect.w, sourceRect.h);
+                     else
+                         gpTF = &shState->gpTexFBO(srcSurf->w, srcSurf->h);
++#endif
+                     TEX::bind(gpTF->tex);
+                     
+                     if (unpack_subimage)
+diff --git a/src/display/gl/gl-util.h b/src/display/gl/gl-util.h
+index 6a03ce0e..099edb96 100644
+--- a/src/display/gl/gl-util.h
++++ b/src/display/gl/gl-util.h
+@@ -78,31 +78,18 @@ namespace TEX
+ 		bind(ID(0));
+ 	}
+ 
+-	/* PS4 Piglet: a texture upload does not wait for queued draws that still sample the old
+-	 * contents (every draw_text through the shared scratch texture showed the last line's text,
+-	 * run 4), so finish the queue first. */
+-	static inline void syncBeforeUpload()
+-	{
+-#ifdef __PS4__
+-		gl.Finish();
+-#endif
+-	}
+-
+ 	static inline void uploadImage(GLsizei width, GLsizei height, const void *data, GLenum format)
+ 	{
+-		syncBeforeUpload();
+ 		gl.TexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, width, height, 0, format, GL_UNSIGNED_BYTE, data);
+ 	}
+ 
+ 	static inline void uploadSubImage(GLint x, GLint y, GLsizei width, GLsizei height, const void *data, GLenum format)
+ 	{
+-		syncBeforeUpload();
+ 		gl.TexSubImage2D(GL_TEXTURE_2D, 0, x, y, width, height, format, GL_UNSIGNED_BYTE, data);
+ 	}
+ 
+ 	static inline void allocEmpty(GLsizei width, GLsizei height)
+ 	{
+-		syncBeforeUpload();
+ 		gl.TexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, width, height, 0, GL_RGBA, GL_UNSIGNED_BYTE, 0);
+ 	}
+ 
+diff --git a/src/display/graphics.cpp b/src/display/graphics.cpp
+index 33454681..780082af 100644
+--- a/src/display/graphics.cpp
++++ b/src/display/graphics.cpp
+@@ -1013,6 +1013,10 @@ struct GraphicsPrivate {
+             updateScreenResoRatio(threadData);
+             
+             SDL_Rect screen = {scOffset.x, scOffset.y, scSize.x, scSize.y};
++#ifdef __PS4__
++            Debug() << "Screen: drawable" << winSize.x << "x" << winSize.y << "game" << scRes.x << "x" << scRes.y
++                    << "-> scaled" << scSize.x << "x" << scSize.y << "at" << scOffset.x << "," << scOffset.y;
++#endif
+             threadData->ethread->notifyGameScreenChange(screen);
+         }
+     }
+diff --git a/src/sharedstate.cpp b/src/sharedstate.cpp
+index 83af9534..b7339b4b 100644
+--- a/src/sharedstate.cpp
++++ b/src/sharedstate.cpp
+@@ -21,6 +21,9 @@
+ 
+ #include "sharedstate.h"
+ 
++#include <SDL_timer.h>
++#include <algorithm>
++
+ #include "util.h"
+ #include "filesystem.h"
+ #include "graphics.h"
+@@ -93,6 +96,14 @@ struct SharedStatePrivate
+ 
+ 	TEXFBO gpTexFBO;
+ 
++#ifdef __PS4__
++	static const int scratchCount = 64;
++	TEXFBO scratch[scratchCount];
++	Uint32 scratchLastUse[scratchCount] = {};
++	int scratchNext = 0;
++	TEXFBO *scratchCur = nullptr;
++#endif
++
+ 	TEXFBO atlasTex;
+ 
+ 	Quad gpQuad;
+@@ -174,6 +185,11 @@ struct SharedStatePrivate
+ 	{
+ 		TEX::del(globalTex);
+ 		TEXFBO::fini(gpTexFBO);
++#ifdef __PS4__
++		for (int i = 0; i < scratchCount; ++i)
++			if (scratch[i].tex != TEX::ID(0))
++				TEXFBO::fini(scratch[i]);
++#endif
+ 		TEXFBO::fini(atlasTex);
+ 	}
+ };
+@@ -262,8 +278,46 @@ GlobalIBO &SharedState::globalIBO()
+ 	return *_globalIBO;
+ }
+ 
++#ifdef __PS4__
++TEXFBO &SharedState::uploadScratch(int minW, int minH)
++{
++	const int i = p->scratchNext;
++	p->scratchNext = (i + 1) % SharedStatePrivate::scratchCount;
++	TEXFBO &t = p->scratch[i];
++	const Uint32 now = SDL_GetTicks();
++
++	if (t.tex == TEX::ID(0))
++	{
++		TEXFBO::init(t);
++		TEXFBO::allocEmpty(t, findNextPow2(std::max(minW, 64)), findNextPow2(std::max(minH, 32)));
++		TEXFBO::linkFBO(t);
++	}
++	else
++	{
++		/* Draws that sampled this slot may still be queued (the ring went round quickly) */
++		if (now - p->scratchLastUse[i] < 150)
++			gl.Finish();
++
++		if (minW > t.width || minH > t.height)
++			TEXFBO::allocEmpty(t, findNextPow2(std::max(minW, t.width)), findNextPow2(std::max(minH, t.height)));
++	}
++
++	p->scratchLastUse[i] = now;
++	p->scratchCur = &t;
++	return t;
++}
++#endif
++
+ void SharedState::bindTex()
+ {
++#ifdef __PS4__
++	/* always paired with ensureTexSize(), which picked the scratch slot */
++	if (p->scratchCur)
++	{
++		TEX::bind(p->scratchCur->tex);
++		return;
++	}
++#endif
+ 	TEX::bind(p->globalTex);
+ 
+ 	if (p->globalTexDirty)
+@@ -275,6 +329,11 @@ void SharedState::bindTex()
+ 
+ void SharedState::ensureTexSize(int minW, int minH, Vec2i &currentSizeOut)
+ {
++#ifdef __PS4__
++	TEXFBO &t = uploadScratch(minW, minH);
++	currentSizeOut = Vec2i(t.width, t.height);
++	return;
++#endif
+ 	if (minW > p->globalTexW)
+ 	{
+ 		p->globalTexDirty = true;
+diff --git a/src/sharedstate.h b/src/sharedstate.h
+index 22ef3525..cf4611fa 100644
+--- a/src/sharedstate.h
++++ b/src/sharedstate.h
+@@ -99,6 +99,14 @@ struct SharedState
+ 
+ 	TEXFBO &gpTexFBO(int minW, int minH);
+ 
++#ifdef __PS4__
++	/* Scratch texture for one CPU->GPU upload that is then drawn from (text, surfaces, XP
++	 * tileset lanes). PS4 Piglet doesn't keep queued draws on a texture's old contents when it is
++	 * re-uploaded, so consecutive uploads rotate through a ring of textures instead of reusing one;
++	 * a slot reused within ~150 ms first waits for the GPU (glFinish). */
++	TEXFBO &uploadScratch(int minW, int minH);
++#endif
++
+ 	Quad &gpQuad() const;
+ 
+ 	/* Basically just a simple "TexPool"
+-- 
+2.43.0
+
