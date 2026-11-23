@@ -1,0 +1,51 @@
+From 97b27fe77a45efe61e4d98948fe94fa93e91d9f3 Mon Sep 17 00:00:00 2001
+From: igi4474 <igi4474@users.noreply.github.com>
+Date: Mon, 23 Nov 2026 19:09:47 +0100
+Subject: [PATCH] PS4: log each RGSS script section as it loads (stall finder)
+
+---
+ binding/binding-mri.cpp | 13 +++++++++++++
+ 1 file changed, 13 insertions(+)
+
+diff --git a/binding/binding-mri.cpp b/binding/binding-mri.cpp
+index b6344f92..4d348280 100644
+--- a/binding/binding-mri.cpp
++++ b/binding/binding-mri.cpp
+@@ -63,6 +63,7 @@ extern "C" {
+ #include <SDL_filesystem.h>
+ #include <SDL_loadso.h>
+ #include <SDL_power.h>
++#include <SDL_timer.h>
+ 
+ #include "git-hash.h"
+ 
+@@ -1035,6 +1036,9 @@ static void runRMXPScripts(BacktraceData &btData) {
+         rb_ary_store(script, 3, rb_utf8_str_new_cstr(decodeBuffer.c_str()));
+     }
+     
++#ifdef __PS4__
++    Debug() << "scripts decoded:" << scriptCount << "at" << SDL_GetTicks() << "ms";
++#endif
+     /* Execute preloaded scripts */
+     for (std::vector<std::string>::const_iterator i = conf.preloadScripts.begin();
+          i != conf.preloadScripts.end(); ++i)
+@@ -1098,7 +1102,16 @@ static void runRMXPScripts(BacktraceData &btData) {
+             
+             int state;
+             
++#ifdef __PS4__
++            /* PS4: progress log, to see where a game stalls while loading */
++            Uint32 scriptStart = SDL_GetTicks();
++            Debug() << "script" << buf << "(" << (long)RSTRING_LEN(scriptDecoded) << "bytes) at" << scriptStart << "ms";
++#endif
+             evalString(string, fname, &state);
++#ifdef __PS4__
++            if (SDL_GetTicks() - scriptStart >= 1000)
++                Debug() << "script" << buf << "took" << (SDL_GetTicks() - scriptStart) << "ms";
++#endif
+             if (state)
+                 break;
+         }
+-- 
+2.43.0
+

@@ -42,7 +42,14 @@ Last update: 2026-11-23 (session 5: first real VX Ace game, Win32API stubs)
   package/scripts to /app0/scripts. win32_wrap patched: DLL paths like 'System/WFExit' broke
   const_defined? (NameError). Other native users in the game: WF-RGSS (125), WFExit (314),
   GetKeyState (261) - all fine with 0.
-- Package rebuilt -> Desktop\ps4-builds\phase5 (same content id, reinstall over). Game run 3 pending.
+- Package rebuilt -> Desktop\ps4-builds\phase5 (same content id, reinstall over).
+- Game run 3-4: Win32API fix works (Fullscreen++ calls logged, no error) but BLACK SCREEN; process alive
+  (RSS flat 256 MiB), no further output; WFExit (script 314) never called, first "Screen:" line only
+  appeared minutes later and still at 544x416 (script 126 resizes to 640x480), so it stalls in scripts
+  3-125. Note: script 210 SkillWords is 49 MB of Ruby, 208 Present 20 MB (suspects for later).
+  Game scripts extracted to the session scratchpad with a small Python Marshal reader.
+- mkxp-z patch 0008: klog line per script section (name, size, start ms, "took" if >= 1 s).
+  Rebuilt + packaged -> Desktop\ps4-builds\phase5 (19:09). Game run 5 pending.
 
 ## Waiting on the user
 A real VX Ace game to try (put in /data/mkxp-z/game; FTP upload is allowed).
