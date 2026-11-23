@@ -52,7 +52,12 @@ Last update: 2026-11-23 (session 5: first real VX Ace game, Win32API stubs)
   Run 5: NOT stalled, just ~1000x slow: every script loads, empty eval 40-100 ms, 15 KB script
   ~6 s, slower as heap grows (GC suspected). Would need 20+ min for scripts, hours for 208/210.
 - Patch 0008 now also logs GC count per script; package/scripts/ps4_diag.rb (TEMPORARY preload,
-  remove later) logs loop/alloc/eval timings with GC on/off + GC.stat. Packaged 19:16. Run 6 pending.
+  remove later) logs loop/alloc/eval timings with GC on/off + GC.stat. Packaged 19:16.
+- Run 6 (diag): 8 KB eval = 5847 ms / 3085 GCs with GC on, 10 ms with GC off; heap stuck at
+  33-40 pages; malloc/oldmalloc limits at max. CAUSE: PS4 musl malloc = Sony sceLibcMspace, but
+  malloc_usable_size is musl's (reads musl chunk header) -> junk sizes -> Ruby malloc_increase
+  explodes -> GC on nearly every allocation. FIX: build-ruby.sh ac_cv_func_malloc_usable_size=no
+  (only Ruby's gc.c called it). Ruby + mkxp-z rebuilt, packaged 19:23. Run 7 pending.
 
 ## Waiting on the user
 A real VX Ace game to try (put in /data/mkxp-z/game; FTP upload is allowed).

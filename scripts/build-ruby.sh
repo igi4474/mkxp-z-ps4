@@ -79,6 +79,10 @@ if [ ! -f "$RB/config.status" ] || [ -n "${RECONFIGURE:-}" ]; then
     # USE_ELF only enables addr2line.c (crash backtrace symbolizer; needs sysctl.h on FreeBSD).
     # We symbolize crashes on the PC from klog instead (llvm-symbolizer, see docs/NOTES.md).
     rb_cv_binary_elf=no
+    # musl's malloc_usable_size reads musl's own chunk header, but PS4 musl's malloc is Sony's
+    # sceLibcMspace: it returns junk, Ruby's malloc_increase explodes -> a GC on nearly every
+    # allocation (~500x slower script loading). Without it Ruby counts requested sizes.
+    ac_cv_func_malloc_usable_size=no ac_cv_func_malloc_size=no
   )
   # Cache overrides: the first block is mkxp-z's (ruby-3.1 meson.build); the second is PS4-specific,
   # for things musl's libc.a defines but the PS4 kernel does not provide (see docs/NOTES.md).
