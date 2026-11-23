@@ -63,7 +63,13 @@ Last update: 2026-11-23 (session 5: first real VX Ace game, Win32API stubs)
   SDL PS4_SetWindowSize destroys/recreates the EGL surface on the event thread and binds it there ->
   RGSS thread has no GL context ("[PIG] No context!" x many) -> fatal signal later.
 - Patch 0009: on PS4 REQUEST_WINRESIZE re-posts the fixed window size instead (Graphics recomputes the
-  scaled rect), REQUEST_SETFULLSCREEN ignored. ps4_diag.rb removed. Packaged 19:27. Run 8 pending.
+  scaled rect), REQUEST_SETFULLSCREEN ignored. ps4_diag.rb removed. Packaged 19:27.
+- Run 8: title screen works (game 640x480). New Game -> crash: Ruby [BUG] SEGV at 0x8 on rgss thread
+  <- Piglet <- TilemapVXPrivate::rebuildBuffers <- ScreenScene::composite <- Graphics.transition
+  (symbolize: eboot base 0x400000, llvm-symbolizer --no-inlines). glBufferSubData(size 0, NULL) on a
+  VBO with no storage (empty first map, 0 ground quads) - a no-op in GL, segfault in Piglet.
+- Patch 0010: GenericBO::uploadSubData skips size 0; TilemapVX ground draw skipped at 0 quads.
+  Packaged 19:34. Run 9 pending.
 
 ## Waiting on the user
 A real VX Ace game to try (put in /data/mkxp-z/game; FTP upload is allowed).

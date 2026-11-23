@@ -1,0 +1,43 @@
+From f187e14baa83eebf7ad138ec2f77e3f048ab1f9e Mon Sep 17 00:00:00 2001
+From: igi4474 <igi4474@users.noreply.github.com>
+Date: Mon, 23 Nov 2026 19:34:44 +0100
+Subject: [PATCH] PS4: skip zero-size BufferSubData and empty TilemapVX ground
+ draws (Piglet segfaults)
+
+---
+ src/display/gl/gl-util.h  | 4 ++++
+ src/display/tilemapvx.cpp | 3 ++-
+ 2 files changed, 6 insertions(+), 1 deletion(-)
+
+diff --git a/src/display/gl/gl-util.h b/src/display/gl/gl-util.h
+index 099edb96..7751fcc4 100644
+--- a/src/display/gl/gl-util.h
++++ b/src/display/gl/gl-util.h
+@@ -189,6 +189,10 @@ struct GenericBO
+ 
+ 	static inline void uploadSubData(GLintptr offset, GLsizeiptr size, const GLvoid *data)
+ 	{
++		/* A no-op in GL, but PS4 Piglet segfaults on (size 0, NULL) into a buffer
++		 * without storage (empty VX Ace map -> TilemapVX rebuildBuffers) */
++		if (size == 0)
++			return;
+ 		gl.BufferSubData(target, offset, size, data);
+ 	}
+ 
+diff --git a/src/display/tilemapvx.cpp b/src/display/tilemapvx.cpp
+index b4260a50..a5cb4c94 100644
+--- a/src/display/tilemapvx.cpp
++++ b/src/display/tilemapvx.cpp
+@@ -358,7 +358,8 @@ struct TilemapVXPrivate : public ViewportElement, TileAtlasVX::Reader
+ 		}
+ 		GLMeta::vaoBind(vao);
+ 
+-		gl.DrawElements(GL_TRIANGLES, groundQuads*6, _GL_INDEX_TYPE, 0);
++		if (groundQuads > 0) /* empty map: nothing to draw (drawAbove checks too) */
++			gl.DrawElements(GL_TRIANGLES, groundQuads*6, _GL_INDEX_TYPE, 0);
+ 
+ 		GLMeta::vaoUnbind(vao);
+ 	}
+-- 
+2.43.0
+
