@@ -116,9 +116,14 @@ Last update: 2026-11-23 (session 5: first real VX Ace game, Win32API stubs)
   /data/mkxp-z/no-iseq-cache disables). Tested on PC (host Ruby 3.1): same semantics as eval (top-level
   defs, reopen/alias, constants, self=main, __FILE__, SyntaxError). PC bench: 210 SkillWords compile
   1699 ms vs load 111 ms; 208 Present 685 vs 30 ms. Summary "[iseq] ..." at rgss_main start.
-- Packaged 20:57. Run 13 pending: boot TWICE (1st fills cache, 2nd uses it).
-- Planned next: mimalloc benchmark for DataEx Marshal.load (musl reserves ~2.5 GB flexible memory
-  for the mspace up front -> mimalloc needs mi_manage_os_memory on a region or replace the wrapper).
+- User follow-up: cache folder now /data/mkxp-z/cache/<game>/<RUBY_VERSION>p<PATCHLEVEL>-<git hash>-
+  <compile date/time of binding-mri.cpp>/ (other subfolders + old flat files removed at boot);
+  writes = tmp file + flush + fsync + rename. Retested on PC. Patch 0015 amended.
+- Packaged 21:03. Run 13 pending: boot TWICE (1st fills cache, 2nd uses it).
+- Decision (user): DataEx 31 s - measure GC share first; if GC isn't the bulk, skip the mimalloc
+  swap for now (one-time ~30 s load is acceptable).
+- mimalloc idea (only if GC is NOT the bulk... see decision below): musl reserves ~2.5 GB flexible
+  memory for the mspace up front -> mimalloc needs mi_manage_os_memory on a region or replace the wrapper.
 
 ## Waiting on the user
 Nothing. BigGame is in /data/mkxp-z/game and playable.
