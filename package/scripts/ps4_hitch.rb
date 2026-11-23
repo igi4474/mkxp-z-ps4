@@ -32,6 +32,14 @@ module PS4Hitch
       @stress_runs += 1
       System.puts("[gcstress] #{@stress_runs} forced minor GCs") if @stress_runs % 120 == 1
     end
+    # heap check: reports write-barrier misses (old -> young not remembered) and references to
+    # dead objects on stderr (-> klog), then aborts with [BUG] if it found anything
+    if @gc_stress && @frames % 300 == 150
+      t = now
+      GC.verify_internal_consistency
+      @verifies = (@verifies || 0) + 1
+      System.puts("[gcverify] #{@verifies} heap checks OK (#{((now - t) * 1000).round} ms)") if @verifies % 10 == 1
+    end
     @gc_time = GC.stat(:time); @gc_count = GC.count; @major = GC.stat(:major_gc_count)
     @frames += 1
     if @frames % 600 == 0

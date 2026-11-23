@@ -1,0 +1,38 @@
+From caadd26307970449d13568524006144352f63412 Mon Sep 17 00:00:00 2001
+From: igi4474 <igi4474@users.noreply.github.com>
+Date: Mon, 23 Nov 2026 22:15:12 +0100
+Subject: [PATCH] PS4: calloc zero-fill self-check at startup
+
+---
+ src/ps4/ps4.cpp | 15 +++++++++++++++
+ 1 file changed, 15 insertions(+)
+
+diff --git a/src/ps4/ps4.cpp b/src/ps4/ps4.cpp
+index 7d22a763..0423741f 100644
+--- a/src/ps4/ps4.cpp
++++ b/src/ps4/ps4.cpp
+@@ -199,6 +199,21 @@ int main(int, char **) {
+                            (u < n || u > n + 65536) ? "  <-- WRONG" : "");
+             free(p);
+         }
++        /* calloc must return zeroed memory even when it reuses a block that held data
++         * (Ruby's id/method-cache tables rely on it) */
++        static const size_t csizes[] = {24, 48, 96, 200, 1000, 4096, 65536, 1 << 20, 8 << 20};
++        int bad = 0;
++        for (int round = 0; round < 50; ++round)
++            for (size_t n : csizes) {
++                unsigned char *d = (unsigned char *)malloc(n);
++                if (d) { memset(d, 0xAB, n); free(d); }
++                unsigned char *z = (unsigned char *)calloc(1, n);
++                if (!z) continue;
++                for (size_t k = 0; k < n; ++k)
++                    if (z[k]) { if (bad++ < 5) mkxpz_ps4_logf("calloc self-check: calloc(%zu) byte %zu = 0x%02x  <-- NOT ZERO", n, k, z[k]); break; }
++                free(z);
++            }
++        mkxpz_ps4_logf("calloc self-check: %s", bad ? "FAILED" : "all zeroed");
+     }
+     captureStdio();
+     std::set_terminate(terminateHandler);
+-- 
+2.43.0
+

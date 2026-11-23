@@ -197,3 +197,17 @@ Commit locally ("saves") regularly; don't push.
 - Stress switch now = forced MINOR GC every 30 frames (still /data/mkxp-z/debug-gc-stress, present).
   Packaged 22:03. Run 15 pending: first boot (recompile, ~40 s) + play, then reboot + play.
 - Option if crashes continue: full Ruby 3.1.7 upgrade (mkxp-z overlay configure is for 3.1.3).
+- Run 15 (22:03, 1st boot = compile, minor-GC stress): ~240 minor GCs, battles OK, then crafting:
+  [fatal] TypeError "wrong argument type Integer (expected Array)" at 158:画面/合成屋:580
+  `@popup_confirm_window.select(0)`: Window_TitleSelectable forwards via method_missing; Kernel#select is
+  private so obj.select must go to method_missing - on PS4 Kernel#select was CALLED (method cache
+  corruption). Host Ruby 3.1.3 handles the same pattern correctly (tested). Cache boot after it: short,
+  clean exit(0); then SceShellUI (system UI) crashed in DefocusFromGameLayer on app close - Sony's.
+- Downloaded the whole PS4 cache (user OK'd, read-only, 315 files) to the scratchpad; loaded each on
+  host Ruby (platform tag patched) and diffed disasm vs a clean host compile: ALL 315 IDENTICAL (incl.
+  208/210). => compiled bytecode is clean; corruption is at RUNTIME in method call caches. #19880 was not it.
+- Full-GC stress: clean; minor-GC stress / natural minors: corruption -> suspect runtime write-barrier
+  miss or heap corruption (desktop mkxp-z on 3.1.3 is stable -> likely PS4-specific).
+- This build: stress switch also runs GC.verify_internal_consistency every 300 frames (prints
+  "WB miss (O->Y) parent -> child" / bad child refs on stderr -> klog, then [BUG]). Startup calloc
+  zero-fill self-check (patch 0017). Packaged 22:15. Run 16 pending. Loader recompiled -> cache rebuilds.
