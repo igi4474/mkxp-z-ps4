@@ -27,6 +27,11 @@ Start AFTER the current hitch/controller fixes; keep it a separate patch series 
 - Ruby exception -> show message + script name on screen, "press Cross to return to the game list",
   instead of crashing to the PS4 home screen. Also write it to klog.
 
+## 5. Log file for other players (user offered; do after the crafting crash is fixed)
+- /data/mkxp-z/logs/latest.log + a few previous sessions; same content as klog (mkxp-z, Ruby stderr,
+  [fatal]) + native crash handler (signal + backtrace addresses, symbolized on the PC); unbuffered.
+- Later: "Save log to USB" in the in-game menu.
+
 ## Rules
 Ask before pushing/publishing; only write to /data/ on the PS4; test on PC first where possible;
 say when a package is ready to test.

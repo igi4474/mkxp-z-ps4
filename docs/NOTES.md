@@ -406,3 +406,42 @@ the left and the bottom line touching the bottom edge; pillarboxing should make 
 22/22 checks, 55-60 fps, smooth (user), no crash, clean exit(0) via LoadExec. Screen: drawable
 1920x1080, game 544x416 -> scaled 1412x1080 at 254,0 (correct pillarbox), so the "cut-off left edge"
 in the photos is not the render (photo framing / TV).
+
+## Session 5 (2026-11-23): first real game - BigGame (VX Ace)
+Detailed run-by-run log: STATUS.md "Session 5 log". Fixes, in the order hardware found them:
+1. Win32API missing (use_miniffi=false): package/scripts/ps4_win32api.rb (MiniFFI whose native part
+   fails) + mkxp-z win32_wrap.rb (preloadScript). win32_wrap fixes: DLL paths like 'System/WFExit'
+   are not constant names; log once per dll:func in a class hash (games freeze Win32API objects).
+2. Ruby GC thrash (~1000x slow): PS4 musl malloc = Sony sceLibcMspace but malloc_usable_size.c reads
+   musl's own chunk header -> junk -> malloc_increase explodes. Ruby built with
+   ac_cv_func_malloc_usable_size=no; compat/malloc_usable_size.c forwards to
+   sceLibcMspaceMallocUsableSize (resolved at runtime via sceKernelDlsym: PacBrew's stub lacks it).
+   Allocator audit: everything else (malloc/free/calloc/realloc/memalign/posix_memalign/new/delete)
+   resolves to the mspace; musl lite_malloc linked but dead.
+3. GL context lost on Graphics.resize_screen: SDL PS4_SetWindowSize recreates the EGL surface on the
+   event thread. Patch 0009: never resize/fullscreen-toggle on PS4, just re-post the window size.
+4. Piglet segfault on glBufferSubData(size 0, NULL) into a VBO without storage (empty map). Patch 0010.
+5. Runtime-created files (BigGame writes a "tmp" PNG for >4M px bitmaps) not found via the path cache:
+   patch 0011 falls back to PHYSFS_enumerate.
+6. Startup GC: RUBY_GC_* env set in ps4.cpp (INIT_SLOTS 4M, OLDOBJECT_LIMIT_FACTOR 4, malloc limits).
+   85 GCs/23 major/16 s -> 15/6/9.6 s. A full GC costs ~1.6 s with BigGame's heap.
+7. First-time SE loads 100-600 ms: PhysFS files are unbuffered, stb_vorbis reads bytes -> one kernel
+   read each. Patch 0013: PHYSFS_setBuffer(64 KB) in initReadOps.
+8. ISeq cache (patch 0015/0016): compile once, to_binary to /data/mkxp-z/cache/<game>/<ruby>-rbgenN-
+   <hash>-<time>/NNN-crc-size.iseq (tmp+fsync+rename), load_from_binary later. Scripts 41 s -> 20 s.
+   Cleanup hardened against "..", ".", symlinks (only deletes strictly inside cache/<game>/).
+9. Diagnostics added: per-script load log (0008), SE load timing (0012), GL buffer checks (0014,
+   temporary), malloc/calloc self-checks (0017), ps4_hitch.rb (frame hitches, slow loads, GC stress
+   switch /data/mkxp-z/debug-gc-stress = forced minor GC every 30 frames + GC.verify_internal_
+   consistency every 300 frames (9-13 s each!)), ps4_errlog.rb (postload: [fatal] class/message/
+   backtrace before WF-RGSS MessageBox.fatalerror), ps4_visdiag.rb (temporary).
+Facts worth remembering:
+- Crash symbolization: eboot base 0x400000. Ruby [BUG] output and Ruby warnings reach klog with the
+  "<mkxp-z> | " prefix (stderr). WF-RGSS games also write errors.txt into the game folder.
+- DataEx.rvdata2 (109 MB) Marshal.load ~30 s, GC 12-24% of it -> not an allocator problem.
+- PS4 bytecode can be checked on the PC: patch the platform tag in the .iseq header and
+  load_from_binary with the host Ruby 3.1.3 (tools/debug/iseq-cache-compare.rb).
+- SceShellUI itself sometimes crashes (.NET IndexOutOfRange in DefocusFromGameLayer) after our app
+  exits cleanly via the in-game quit - Sony's bug, not ours.
+- Open: crafting TypeError (obj.select reaches private Kernel#select instead of method_missing),
+  one battle-entry abort in vm_ccs_push. See STATUS handoff.

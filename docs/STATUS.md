@@ -1,6 +1,84 @@
 # Status / handoff (update at every save)
 
-Last update: 2026-11-23 (session 5: first real VX Ace game, Win32API stubs)
+Last update: 2026-11-23 ~22:40 (end of session 5). Read this section first; NOTES.md has the fix log.
+
+## HANDOFF - where we are (session 5 end)
+**BigGame (VX Ace, huge: 316 scripts, 70 MB of script text, 109 MB DataEx) is
+PLAYABLE on the PS4**: title, maps, events, battles, sound, D-pad + stick movement. Boot ~50 s with the
+bytecode cache (first boot after a new build ~70 s). Mostly 60 fps.
+
+### Open bug #1 (top priority): crafting crash - deterministic
+- Crafting confirm -> `[fatal] TypeError: wrong argument type Integer (expected Array)` at
+  `158:画面/合成屋:580` `@popup_confirm_window.select(0)`. Window_TitleSelectable (script 150) has
+  no `select` and forwards via `method_missing`; Kernel#select is private, so `obj.select(0)` must go
+  to method_missing. On PS4 Kernel#select (= IO.select) gets CALLED. Reproduced twice, same line,
+  even with 11+ GC.verify_internal_consistency passes before it -> NOT random heap corruption.
+- Ruled out (on PC, host Ruby 3.1.3 = same version): bytecode corruption (all 315 PS4-cached
+  sections diff-identical to clean compiles, tools/debug/iseq-cache-compare.rb); ISeq#eval vs eval
+  visibility; the private+method_missing pattern itself; our Kernel#load_data alias; game Patch.rb;
+  any public `select` in mkxp-z / our patches / scripts; calloc not zeroing (self-check OK).
+- PENDING TEST: package 22:28 (on Desktop) has package/scripts/ps4_visdiag.rb (TEMPORARY, first
+  preload + postload): logs Kernel/Object select visibility, a plain object with method_missing
+  called as o.select/puts/format/open/sleep, and Window_PopupConfirm select owner + ancestors.
+  -> user: install, boot, craft once; then read `[visdiag]` lines.
+  * plain o.select -> method_missing OK on PS4 => game/env state; look at postload lines.
+  * plain o.select hits Kernel#select on PS4 => PS4 Ruby VM bug (visibility check / method
+    lookup in our build: compare configure/compile flags vs desktop; try Ruby 3.1.7).
+  * next isolation run if needed: create /data/mkxp-z/no-iseq-cache (plain eval path).
+
+### Open bug #2: battle-entry abort (seen once, 21:18 build, first boot)
+- abort() in libSceLibcInternal (sceLibcMspaceRealloc) <- objspace_xrealloc <- vm_ccs_push <-
+  rb_vm_search_method_slowpath; ptr 0x200000020 (first mspace block) - method-cache memory freed and
+  reused. Right after the first in-game MAJOR GC. Maybe the same root cause as bug #1 (both in
+  method lookup / call caches). Not seen since (but stress runs changed conditions).
+- Applied anyway: Ruby Bug #19880 backport (compile.c write barriers, patches/ruby-3.1-ps4-0001-*)
+  - proven NOT the cause of #1, harmless.
+
+### Other open items (in order)
+1. Remove TEMPORARY things once bugs are fixed: package/scripts/ps4_visdiag.rb (+ mkxp.json entries),
+   ps4_hitch.rb probe (frame/load logging, GC stress switch), patch 0014 GL check wrappers (logged
+   nothing: "[PIG] Invalid buffer" happens with a LIVE buffer bound - meaning unknown, harmless so far).
+   Keep: per-script load log (0008), SE load timing (0012) maybe gate behind a debug flag.
+2. Log file for other players (user asked, after the crash fix): /data/mkxp-z/logs/latest.log + a few
+   previous sessions, same content as klog (mkxp-z + Ruby stderr + [fatal]) + native crash handler
+   with backtrace addresses; unbuffered writes. Later: "save log to USB" in the in-game menu.
+3. Full GC costs ~1.6 s with BigGame's heap (~7M objects) -> rare 1-2 s freeze (e.g. before battles).
+   Tune later (GC params / incremental marking).
+4. DataEx.rvdata2 load ~30 s (Marshal.load; GC only 12-24%). User decision: acceptable for now, NO
+   mimalloc swap unless GC dominates.
+5. Controller mapping check (which buttons confirm/cancel/menu) - user hasn't reported yet.
+   GamepadExtender gets XInputGetState=0 ("connected, nothing pressed").
+6. THEN: game picker + in-game menu per docs/PLAN-picker-menu.md (separate patch series; first
+   research + test LoadExec self-relaunch with args).
+
+### How to resume tomorrow
+- klog: last capture stopped at 22:35; a stale FIN-WAIT-2 socket to YOUR_PS4_IP:3232 was left.
+  Start ONE new capture (`nc YOUR_PS4_IP 3232 >> ~/ps4/logs/klog-game.txt`, background), no probing,
+  and check the file grows (system noise) before the user launches. If it stays at 0 bytes, ask the
+  user to reboot the PS4 (GoldHEN klog server stuck on stale clients, see memory note).
+- Logs from tonight: ~/ps4/logs/klog-game-s5-runs1-12.txt, klog-game-s5-runs13-16.txt.
+- Game scripts for analysis: regenerate with tools/debug/rgss-scripts-extract.py from the PC copy
+  /mnt/c/Users/<you>/Downloads/<game>/Data/Scripts.rvdata2
+  (scratchpad copies are gone after the session). Crafting script = section 158, popup window
+  classes = section 150 (Window_TitleSelectable line ~103, Window_PopupConfirm ~282).
+- Symbolize PS4 crashes: eboot base 0x400000; `llvm-symbolizer --obj=~/ps4/src/mkxp-z/build-ps4/
+  mkxp-z.x86_64 -f -C --no-inlines 0x<addr-0x400000>`.
+- Current builds: mkxp-z branch `ps4` (patches 0001-0017 exported to patches/mkxp-z), Ruby 3.1.3 +
+  mkxp-z overlay + patches/ruby-3.1-ps4-*.patch (fibererror, bug19880), built without
+  malloc_usable_size. Package on Desktop\ps4-builds\phase5 (22:28 = latest).
+
+### State on the PS4 (/data/mkxp-z)
+- game/ = BigGame (+ errors.txt written by the game, Save/), modules/ = Piglet/Shacc (never
+  copy into the repo), cache/game/<ver>/ = bytecode cache (safe to delete), save dirs
+  "もんむす・くえすと！ＲＰＧ", "mkxp-z", "mkxp-z PS4 test" - NEVER touch.
+- debug-gc-stress flag: DELETED (stress off). no-iseq-cache: not present (cache on).
+
+### Agreed with the user (decisions)
+- Commit locally as saves; never push/publish without asking. Only write to /data on the PS4;
+  read-only FTP downloads of game logs/cache were OK'd case by case. Test on PC first when possible.
+- Cache: tmp+fsync+rename writes; folder = <ruby>-rbgenN-<githash>-<compile time>; bump PS4_RUBY_GEN
+  (binding-mri.cpp, now rbgen2) on any Ruby build change; cleanup may only delete strictly inside
+  /data/mkxp-z/cache/<game>/ (hostile-path tested).
 
 ## Done
 - Phase 1: easyrpg-ps4 toolchain reproduced in WSL; smoke test + EasyRPG confirmed on PS4 (klog).
@@ -11,9 +89,36 @@ Last update: 2026-11-23 (session 5: first real VX Ace game, Win32API stubs)
 - Phase 4 DONE (rubytest run 7 all PASS on hardware, see NOTES): scripts/build-ruby.sh -> static Ruby 3.1.3 for PS4
   (~/ps4/src/ruby/ps4-dist, pkg-config ruby-3.1). Test app tools/rubytest, package:
   Desktop\ps4-builds\phase4\IV0001-RBTS00001_00-MKXPZRUBYTEST000.pkg ("mkxp-z Ruby Test").
-- Phase 5 (in progress): mkxp-z builds (scripts/build-mkxp.sh, meson + scripts/ps4-cc), patches in
+- Phase 5: mkxp-z builds (scripts/build-mkxp.sh, meson + scripts/ps4-cc), patches in
   patches/mkxp-z (branch `ps4` of ~/ps4/src/mkxp-z), package scripts/make-pkg.sh (MKXZ00001), test game
   tools/testgame -> /data/mkxp-z/game. See NOTES "Phase 5".
+- Session 5: first real VX Ace game (BigGame) playable; 10 hardware-found bugs fixed (NOTES
+  "Session 5"), ISeq bytecode cache, GC tuning, PhysFS read buffering. Open: crafting TypeError.
+
+
+## Rebuild from scratch (order)
+easyrpg-ps4/scripts/build-toolchain.sh, build-deps.sh (SRC=~/ps4/src), then
+mkxp-z-ps4/scripts/build-deps.sh (also runs fix-stub-sonames.sh + fix-toolchain-headers.sh),
+mkxp-z-ps4/scripts/build-compat.sh (libps4compat, incl. malloc_usable_size),
+mkxp-z-ps4/scripts/build-ruby.sh (RECONFIGURE=1 after flag changes; delete ps4-src/.mkxpz-patched to
+re-apply patches/ruby-3.1-ps4-*.patch), then tools/rubytest (openorbis-cmake + ninja);
+mkxp-z: build-mkxp.sh (applies nothing itself: ~/ps4/src/mkxp-z must be on branch ps4 = ae7e0c1d +
+patches/mkxp-z), then make-pkg.sh.
+
+## Layout on this PC
+- ~/ps4/src: all sources (mkxp-z, deps, toolchain sources); ~/ps4/src/mkxp-deps, ~/ps4/src/ruby
+- /opt/pacbrew/ps4/openorbis: toolchain + libs (usr/)
+- ~/ps4/tools: pkgtool (PkgTool.Core v0.2, .NET 8), meson, hostruby, pack-pkg.sh, klog.sh
+- ~/ps4/logs: build logs, klog captures; ~/ps4/out: package folders + pkg
+- Desktop\ps4-builds\: packages for the user
+
+## Rules from the user (keep)
+Ask before: pushing/creating GitHub repos, publishing, sudo installs, anything on the PS4 beyond
+uploading into /data/ and launching apps. Never touch PS4 settings/firmware. Never commit Sony files.
+Commit locally ("saves") regularly; don't push.
+
+
+# Session logs
 
 ## Session 4 log (2026-11-23)
 - Built mkxp-z for PS4: meson cross file + scripts/ps4-cc (direct ld.lld link), FluidSynth added to
@@ -131,39 +236,6 @@ Last update: 2026-11-23 (session 5: first real VX Ace game, Win32API stubs)
   swap for now (one-time ~30 s load is acceptable).
 - mimalloc idea (only if GC is NOT the bulk... see decision below): musl reserves ~2.5 GB flexible
   memory for the mspace up front -> mimalloc needs mi_manage_os_memory on a region or replace the wrapper.
-
-## Waiting on the user
-Nothing. BigGame is in /data/mkxp-z/game and playable.
-
-## Next
-1. SE first-play 100-540 ms (SDL_sound/vorbis decode? file lookup?); bitmap first loads.
-2. GC tuning for startup (RUBY_GC_HEAP_INIT_SLOTS / growth / oldobject limit via setenv before
-   ruby_init) - 16 s GC at boot.
-3. DualShock mapping check; GamepadExtender gets XInputGetState=0 ("connected, nothing pressed").
-4. Remove temporary probes: ps4_hitch.rb (preload) + per-script log is fine to keep.
-5. Then XP/VX, game picker, in-game message dialog.
-Older notes:
-After run 1: fix what klog shows; then a real VX Ace game; then XP/VX (RTP, MIDI soundfont), in-game
-message dialog, Win32API/MiniFFI stubs, game picker, controller/menu bindings (no F1/F12).
-
-## Rebuild from scratch (order)
-easyrpg-ps4/scripts/build-toolchain.sh, build-deps.sh (SRC=~/ps4/src), then
-mkxp-z-ps4/scripts/build-deps.sh (also runs fix-stub-sonames.sh + fix-toolchain-headers.sh),
-mkxp-z-ps4/scripts/build-ruby.sh, then tools/rubytest (openorbis-cmake + ninja);
-mkxp-z: build-mkxp.sh (applies nothing itself: ~/ps4/src/mkxp-z must be on branch ps4 = ae7e0c1d +
-patches/mkxp-z), then make-pkg.sh.
-
-## Layout on this PC
-- ~/ps4/src: all sources (mkxp-z, deps, toolchain sources); ~/ps4/src/mkxp-deps, ~/ps4/src/ruby
-- /opt/pacbrew/ps4/openorbis: toolchain + libs (usr/)
-- ~/ps4/tools: pkgtool (PkgTool.Core v0.2, .NET 8), meson, hostruby, pack-pkg.sh, klog.sh
-- ~/ps4/logs: build logs, klog captures; ~/ps4/out: package folders + pkg
-- Desktop\ps4-builds\: packages for the user
-
-## Rules from the user (keep)
-Ask before: pushing/creating GitHub repos, publishing, sudo installs, anything on the PS4 beyond
-uploading into /data/ and launching apps. Never touch PS4 settings/firmware. Never commit Sony files.
-Commit locally ("saves") regularly; don't push.
 
 ## Session 5 (cont.): run 13 (21:18 build), klog-game.txt restarted at 21:28
 - malloc self-check OK (usable == requested). ISeq cache filled (315 compiled, 18.6 s).
