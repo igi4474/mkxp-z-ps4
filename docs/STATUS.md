@@ -1,6 +1,6 @@
 # Status / handoff (update at every save)
 
-Last update: 2026-11-23 (session 4, phase 5: mkxp-z builds, first hardware run pending)
+Last update: 2026-11-23 (session 4, phase 5: mkxp-z RUNS on PS4 - test game 22/22; run 5 pending)
 
 ## Done
 - Phase 1: easyrpg-ps4 toolchain reproduced in WSL; smoke test + EasyRPG confirmed on PS4 (klog).
@@ -16,7 +16,8 @@ Last update: 2026-11-23 (session 4, phase 5: mkxp-z builds, first hardware run p
   tools/testgame -> /data/mkxp-z/game. See NOTES "Phase 5".
 
 ## Waiting on the user
-First hardware run of the mkxp-z package with the test game (klog capture to ~/ps4/logs/klog-mkxp.txt).
+Run 5 of the test game (checks the glFinish-before-upload text fix; klog ~/ps4/logs/klog-mkxp.txt
+from line 3220). Then the user should try a real VX Ace game in /data/mkxp-z/game.
 
 ## Next
 After run 1: fix what klog shows; then a real VX Ace game; then XP/VX (RTP, MIDI soundfont), in-game
