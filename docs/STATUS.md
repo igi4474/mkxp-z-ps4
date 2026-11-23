@@ -126,7 +126,7 @@ Last update: 2026-11-23 (session 5: first real VX Ace game, Win32API stubs)
   anything not strictly inside base, uses lstat (symlinks removed as links, never followed);
   symlinked version folder replaced by a real one. Hostile-case tests on PC all pass (decoy game/
   save/outside files survive). Patch 0015 amended.
-- Packaged 21:03. Superseded by 21:18 package. Run 13 pending: boot TWICE (1st fills cache, 2nd uses it).
+- Packaged 21:03. Superseded by 21:18 package. Run 13 done (see below) (1st fills cache, 2nd uses it).
 - Decision (user): DataEx 31 s - measure GC share first; if GC isn't the bulk, skip the mimalloc
   swap for now (one-time ~30 s load is acceptable).
 - mimalloc idea (only if GC is NOT the bulk... see decision below): musl reserves ~2.5 GB flexible
@@ -164,3 +164,20 @@ patches/mkxp-z), then make-pkg.sh.
 Ask before: pushing/creating GitHub repos, publishing, sudo installs, anything on the PS4 beyond
 uploading into /data/ and launching apps. Never touch PS4 settings/firmware. Never commit Sony files.
 Commit locally ("saves") regularly; don't push.
+
+## Session 5 (cont.): run 13 (21:18 build), klog-game.txt restarted at 21:28
+- malloc self-check OK (usable == requested). ISeq cache filled (315 compiled, 18.6 s).
+- DataEx 29.2 s, GC 3.6 s (12%) -> per user decision: NO mimalloc swap for now.
+- "[PIG] Invalid buffer" x4, but the patch-0014 checks logged nothing: bound buffer is a live
+  buffer by glIsBuffer at every upload -> not a deleted/unbound buffer; Piglet means something else.
+- CRASH entering a battle: abort() in libSceLibcInternal (sceLibcMspaceRealloc) <- objspace_xrealloc
+  <- vm_ccs_push <- rb_vm_search_method_slowpath. ptr 0x200000020 = first block of the mspace,
+  rcx "XXXx" ascii -> ccs memory freed and reused = use-after-free. Came right after the FIRST
+  IN-GAME MAJOR GC ever seen (runs 10-12 had majors only at boot). Suspect a Ruby 3.1.3 GC bug
+  (e.g. Bug #19880 missing write barrier in iseq insn list, backported to ruby_3_1 2023-10 after
+  3.1.3) - unproven. Stack bounds/mmap checked: look fine (heap pages via mmap, 64 KB aligned).
+- Step 1: ps4_hitch.rb: /data/mkxp-z/debug-gc-stress -> GC.start(full) every 120 frames. Flag file
+  uploaded via FTP. Packaged 21:38 (eboot unchanged). Run 14 pending: play until crash (or ~10 min).
+- Step 2 (if confirmed): Ruby 3.1.3 -> 3.1.7 (mkxp-z wrap overlay has a regenerated configure for
+  3.1.3: needs checking), retest with the stress flag. REMOVE the flag file afterwards.
+- /data/mkxp-z also holds the game's save dirs ("もんむす・くえすと！ＲＰＧ", "mkxp-z", ...) - never touch.

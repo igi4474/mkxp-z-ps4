@@ -6,6 +6,9 @@ module PS4Hitch
   @gc_count = GC.count
   @major = GC.stat(:major_gc_count)
   @frames = 0
+  # debug: /data/mkxp-z/debug-gc-stress -> full GC every 120 frames (~2 s) to reproduce GC bugs fast
+  @gc_stress = File.exist?('/data/mkxp-z/debug-gc-stress') rescue false
+  @stress_runs = 0
   @win_start = nil
   @worst = 0.0
   @slow = 0
@@ -22,6 +25,11 @@ module PS4Hitch
         scene = (defined?(SceneManager) && SceneManager.scene) ? SceneManager.scene.class.name : '-'
         System.puts("[hitch] #{ms.round} ms, GC #{gt - @gc_time} ms (#{gc - @gc_count} runs, #{mj - @major} major), scene #{scene}")
       end
+    end
+    if @gc_stress && @frames % 120 == 119
+      GC.start(full_mark: true, immediate_sweep: true)
+      @stress_runs += 1
+      System.puts("[gcstress] #{@stress_runs} forced full GCs") if @stress_runs % 30 == 1
     end
     @gc_time = GC.stat(:time); @gc_count = GC.count; @major = GC.stat(:major_gc_count)
     @frames += 1
