@@ -205,3 +205,50 @@ libkernel kills apps that call the exit syscall with SIGSYS. Lessons: (1) an exc
 rb_call_inits/ruby_prog_init, not printed (ruby_debug off, stderr goes nowhere); (2) mkxp-z must never
 reach exit()/_exit: route Ruby's exit paths to sceSystemServiceLoadExec("EXIT"). Run 4 calls ruby_setup()
 itself, logs errinfo (class/message/backtrace) and pipes stderr into klog. Run 4 starts after klog line 2747.
+
+## Run 4 + musl constants vs libkernel audit — 2026-11-23 (session 3)
+
+Run 4 (klog lines 2748-3506 of ~/ps4/logs/klog-rubytest.txt): clocks ALL OK, then
+`ruby_setup FAILED, tag state=6 / TypeError: wrong argument type false (expected Class)`.
+Cause: Init_Cont -> fiber_pool_initialize -> rb_raise(rb_eFiberError, ...) before Init_Cont defines
+FiberError (still 0 = Qfalse), so rb_exc_new's Check_Type(T_CLASS) raised the TypeError instead.
+The real failure: Ruby's page size `sysconf(_SC_PAGESIZE)`. musl's header says 30 (Linux numbering),
+libkernel's sysconf is FreeBSD's, where 30 = _SC_MEMLOCK -> garbage page size -> stacks/guard pages fail.
+`patches/ruby-3.1-ps4-fibererror.patch` defines FiberError first so such errors show their message.
+
+That made me audit every constant family whose functions bind to libkernel (imports of the linked
+rubytest ELF vs. `-E -dM` of the real compile flags; note `include/sys/mman.h` alone says MAP_ANON 0x20,
+but `bits/mman.h` redefines it to 0x1000 — check the effective value, not one header).
+
+| family | header values | effect | status |
+|---|---|---|---|
+| O_*, MAP_*, PROT_*, MADV_*, MS_*, errno, PTHREAD_MUTEX_*, PTHREAD_CANCEL_*, DT_*, SEEK_*, WNOHANG, F_GETFD..F_SETLKW numbers | FreeBSD | ok | — |
+| struct sigaction / sigset_t (16 B) / siginfo_t (si_addr @24) / struct stat | FreeBSD layout | ok | — |
+| _SC_* | Linux | sysconf garbage (page size!) | wrapped (abi_misc.c) |
+| signal numbers (BUS USR1 USR2 CHLD CONT STOP TSTP URG IO SYS) | Linux | wrong signals | wrapped (abi_signals.c) |
+| SA_* | Linux | SA_SIGINFO(4) = BSD SA_RESETHAND: every Ruby handler reset after 1st signal | wrapped |
+| SIG_BLOCK/UNBLOCK/SETMASK 0/1/2 | Linux (BSD 1/2/3) | SIG_BLOCK -> EINVAL (= run 3/4 watchdog false "HUNG"), SETMASK acts as UNBLOCK | wrapped |
+| stack_t field order, SS_DISABLE 2 | Linux (BSD: ss_size before ss_flags, SS_DISABLE 4) | sigaltstack garbage | wrapped |
+| RLIMIT_* (NPROC NOFILE MEMLOCK AS), RLIM_INFINITY ~0 | Linux | wrong limits | wrapped |
+| F_DUPFD_CLOEXEC 1030 | Linux (BSD 17) | EINVAL (Ruby falls back) | wrapped |
+| SIGEV_* | Linux | — | already wrapped (timer_create), now also translates sigev_signo |
+| F_RDLCK/F_WRLCK + struct flock, F_GETOWN/F_SETOWN | Linux | record locks broken | NOT wrapped (unused; File#flock uses flock(2)) |
+| POLLWRNORM 0x100, POLLWRBAND 0x200, POLLRDHUP | Linux | extra bits requested; POLLIN/OUT/ERR/HUP fine | NOT wrapped |
+| MSG_*, SOCK_NONBLOCK/CLOEXEC, AT_SYMLINK_NOFOLLOW/AT_REMOVEDIR | Linux | sockets/*at flags | NOT wrapped (socket ext not built; only openat imported) |
+| SIGSTKSZ 8192 | Linux (BSD 34816) | only a size hint | — |
+
+Wrappers (ld --wrap, list in scripts/build-compat.sh, ps4compat.pc Version 3): sigaction (flags,
+numbers, trampoline so handlers get musl numbers in the argument and si_signo, oldact reports the
+program's handler), signal, kill, raise, pthread_kill, sigaddset/sigdelset/sigismember,
+sigprocmask/pthread_sigmask, sigaltstack, sysconf (_SC_PAGESIZE -> getpagesize()), getrlimit/setrlimit,
+fcntl. Verified in the linked ELF: all callers (Ruby, libc.a, libc++) call __wrap_*; Init_Cont calls
+__wrap_sysconf and defines FiberError before fiber_pool_expand. sigpending's result is a FreeBSD set:
+query it with (wrapped) sigismember. Not translated: sigwait/sigtimedwait return values, sigqueue.
+CMake caches pkg-config results: after changing ps4compat.pc, delete the build dir (rubytest needed it).
+PROPER FIX (upstream PacBrew musl): FreeBSD values in arch/ps4 bits/signal.h, unistd.h _SC_*,
+sys/resource.h, fcntl.h, poll.h, sys/socket.h — then drop these wrappers (they'd double-translate).
+
+rubytest run 5 adds "ABI" stages: sysconf values (+ the unwrapped sysconf(30) Ruby used to get),
+the fiber-pool mmap/mprotect pattern, SIGUSR1 SA_SIGINFO delivery + handler kept, SIGUSR2
+block/pending/unblock, signal() return, sigaltstack round trip, getrlimit, F_DUPFD_CLOEXEC.
+sleep_ms() now resumes after EINTR.

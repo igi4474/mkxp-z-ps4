@@ -12,6 +12,10 @@
 #include <signal.h>
 #include <time.h>
 #include <unistd.h>
+#include <fcntl.h>
+#include <sys/mman.h>
+#include <sys/resource.h>
+#include <cstdlib>
 #include <orbis/libkernel.h>
 #include <orbis/SystemService.h>
 // Without this, ruby.h #defines vsnprintf -> ruby_vsnprintf, whose %f path allocates through
@@ -47,9 +51,9 @@ static void notify(const char *msg) {
 
 static double ts_sec(const timespec &t) { return t.tv_sec + t.tv_nsec / 1e9; }
 
-static void sleep_ms(int ms) {
+static void sleep_ms(int ms) { // signals cut nanosleep short; sleep the remainder
 	timespec r = {ms / 1000, (ms % 1000) * 1000000L};
-	nanosleep(&r, nullptr);
+	while (nanosleep(&r, &r) != 0 && errno == EINTR) {}
 }
 
 // ------------------------------------------------------------------------- part 1: clocks
@@ -222,6 +226,148 @@ static void test_clocks() {
 	klog("CLOCK TESTS: %d failed", g_clock_fails);
 }
 
+// ------------------------------------------------------------------------- part 1b: ABI wrappers
+// Run 4: ruby_setup died in Init_Cont because sysconf(_SC_PAGESIZE) (musl 30 = FreeBSD _SC_MEMLOCK)
+// returned garbage. compat/abi_signals.c + abi_misc.c translate musl constants for libkernel.
+extern "C" long __real_sysconf(int); // libkernel's sysconf, bypassing the --wrap
+
+static volatile int g_sig_count = 0, g_sig_last = -1, g_sig_info_signo = -1;
+static void on_usr_info(int sig, siginfo_t *si, void *) {
+	g_sig_count++;
+	g_sig_last = sig;
+	g_sig_info_signo = si ? si->si_signo : -2;
+}
+static void on_usr_plain(int sig) { g_sig_count++; g_sig_last = sig; }
+
+static void test_abi() {
+	char buf[256];
+	stage("sysconf");
+	{
+		long pg = getpagesize(), sp = sysconf(_SC_PAGESIZE);
+		long on = sysconf(_SC_NPROCESSORS_ONLN), cf = sysconf(_SC_NPROCESSORS_CONF);
+		long tck = sysconf(_SC_CLK_TCK), om = sysconf(_SC_OPEN_MAX), smin = sysconf(_SC_THREAD_STACK_MIN);
+		long iov = sysconf(_SC_IOV_MAX), pw = sysconf(_SC_GETPW_R_SIZE_MAX), ph = sysconf(_SC_PHYS_PAGES);
+		klog("  getpagesize=%ld sysconf: PAGESIZE=%ld NPROC_ONLN=%ld NPROC_CONF=%ld CLK_TCK=%ld OPEN_MAX=%ld "
+		     "THREAD_STACK_MIN=%ld IOV_MAX=%ld GETPW_R_SIZE_MAX=%ld PHYS_PAGES=%ld", pg, sp, on, cf, tck, om, smin, iov, pw, ph);
+		errno = 0;
+		long raw30 = __real_sysconf(30);
+		int e30 = errno;
+		klog("  unwrapped libkernel sysconf(30) [what Ruby got before]=%ld errno=%d; sysconf(47)=%ld sysconf(58)=%ld",
+		     raw30, e30, __real_sysconf(47), __real_sysconf(58));
+		check(sp == pg && pg >= 4096 && (pg & (pg - 1)) == 0, "sysconf(_SC_PAGESIZE) == getpagesize(), power of two");
+		check(on >= 1 && on <= 16, "sysconf(_SC_NPROCESSORS_ONLN) plausible (1..16)");
+		check(tck > 0 && om > 0, "sysconf(_SC_CLK_TCK), sysconf(_SC_OPEN_MAX) > 0");
+	}
+
+	stage("fiber pool mmap pattern (Ruby Init_Cont)");
+	{
+		size_t pg = (size_t)sysconf(_SC_PAGESIZE);
+		size_t size = ((640 * 1024 / pg) + 1) * pg, stride = size + pg, count = 32;
+		errno = 0;
+		void *base = mmap(nullptr, count * stride, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANON, -1, 0);
+		int em = errno;
+		int bad = 0, first_err = 0;
+		if (base != MAP_FAILED) {
+			for (size_t i = 0; i < count; i++) {
+				if (mprotect((char *)base + i * stride, pg, PROT_NONE) < 0) {
+					if (!bad++) first_err = errno;
+				}
+			}
+			// stacks are usable right above each guard page
+			for (size_t i = 0; i < count; i++) ((volatile char *)base)[i * stride + pg] = 1;
+			munmap(base, count * stride);
+		}
+		klog("  page=%zu stack=%zu stride=%zu x%zu: mmap=%p errno=%d, guard mprotect failures=%d (first errno %d)",
+		     pg, size, stride, count, base, em, bad, first_err);
+		check(base != MAP_FAILED && bad == 0, "mmap 32 fiber stacks + PROT_NONE guard pages");
+	}
+
+	stage("sigaction SA_SIGINFO SIGUSR1 (numbers, flags, trampoline)");
+	{
+		struct sigaction sa{}, old{};
+		sa.sa_sigaction = on_usr_info;
+		sa.sa_flags = SA_SIGINFO;
+		sigemptyset(&sa.sa_mask);
+		int r1 = sigaction(SIGUSR1, &sa, nullptr);
+		int r2 = raise(SIGUSR1);
+		int c1 = g_sig_count, last = g_sig_last, isig = g_sig_info_signo;
+		int r3 = sigaction(SIGUSR1, nullptr, &old);
+		bool still = r3 == 0 && (old.sa_flags & SA_SIGINFO) && old.sa_sigaction == on_usr_info;
+		klog("  sigaction rc=%d raise rc=%d count=%d sig=%d si_signo=%d (SIGUSR1=%d); after: rc=%d flags=0x%x handler %s",
+		     r1, r2, c1, last, isig, SIGUSR1, r3, old.sa_flags, still ? "kept" : "LOST (reset?)");
+		check(r1 == 0 && r2 == 0 && c1 == 1 && last == SIGUSR1 && isig == SIGUSR1, "SIGUSR1 handler runs with musl numbers");
+		check(still, "handler still installed after delivery (no SA_RESETHAND)");
+		if (still) {
+			raise(SIGUSR1);
+			check(g_sig_count == 2, "second SIGUSR1 delivered");
+		}
+	}
+
+	stage("pthread_sigmask SIG_BLOCK/SIG_UNBLOCK + sigpending");
+	{
+		g_sig_count = 0;
+		struct sigaction sa{};
+		sa.sa_handler = on_usr_plain;
+		sigemptyset(&sa.sa_mask);
+		sigaction(SIGUSR2, &sa, nullptr);
+		sigset_t ss, pend, cur;
+		sigemptyset(&ss);
+		sigaddset(&ss, SIGUSR2);
+		int rb = pthread_sigmask(SIG_BLOCK, &ss, nullptr);
+		raise(SIGUSR2);
+		int during = g_sig_count;
+		sigemptyset(&pend);
+		sigpending(&pend);
+		int ispend = sigismember(&pend, SIGUSR2);
+		pthread_sigmask(SIG_SETMASK, nullptr, &cur);
+		int inmask = sigismember(&cur, SIGUSR2);
+		int ru = pthread_sigmask(SIG_UNBLOCK, &ss, nullptr);
+		int after = g_sig_count;
+		klog("  block rc=%d, while blocked: delivered=%d pending=%d in mask=%d; unblock rc=%d -> delivered=%d last sig=%d (SIGUSR2=%d)",
+		     rb, during, ispend, inmask, ru, after, g_sig_last, SIGUSR2);
+		check(rb == 0 && during == 0 && ispend == 1 && inmask == 1, "SIGUSR2 held while blocked");
+		check(ru == 0 && after == 1 && g_sig_last == SIGUSR2, "SIGUSR2 delivered on unblock");
+		void (*prev)(int) = signal(SIGUSR2, SIG_DFL);
+		check(prev == on_usr_plain, "signal() returns the previous handler");
+	}
+
+	stage("sigaltstack");
+	{
+		static char alt[64 * 1024];
+		stack_t ss{}, old{}, now{};
+		ss.ss_sp = alt;
+		ss.ss_size = sizeof(alt);
+		ss.ss_flags = 0;
+		int r1 = sigaltstack(&ss, &old);
+		int r2 = sigaltstack(nullptr, &now);
+		klog("  set rc=%d (old flags=%d size=%zu), now rc=%d sp ok=%d size=%zu flags=%d",
+		     r1, old.ss_flags, old.ss_size, r2, now.ss_sp == alt, now.ss_size, now.ss_flags);
+		check(r1 == 0 && r2 == 0 && now.ss_sp == alt && now.ss_size == sizeof(alt) && !(now.ss_flags & SS_DISABLE),
+		      "sigaltstack set + query round-trips");
+		stack_t off{};
+		off.ss_flags = SS_DISABLE;
+		sigaltstack(&off, nullptr);
+	}
+
+	stage("getrlimit / fcntl F_DUPFD_CLOEXEC");
+	{
+		struct rlimit st{}, nf{};
+		int r1 = getrlimit(RLIMIT_STACK, &st), r2 = getrlimit(RLIMIT_NOFILE, &nf);
+		klog("  STACK rc=%d cur=%llx max=%llx  NOFILE rc=%d cur=%llu max=%llu", r1, (unsigned long long)st.rlim_cur,
+		     (unsigned long long)st.rlim_max, r2, (unsigned long long)nf.rlim_cur, (unsigned long long)nf.rlim_max);
+		check(r1 == 0 && r2 == 0 && st.rlim_cur > 0 && nf.rlim_cur > 0 && nf.rlim_cur < 1000000, "getrlimit STACK/NOFILE");
+		int p[2] = {-1, -1};
+		int rp = pipe(p);
+		int d = rp == 0 ? fcntl(p[0], F_DUPFD_CLOEXEC, 10) : -1;
+		int fl = d >= 0 ? fcntl(d, F_GETFD) : -1;
+		klog("  pipe rc=%d, F_DUPFD_CLOEXEC -> %d (errno %d), F_GETFD=%d", rp, d, d < 0 ? errno : 0, fl);
+		check(d >= 10 && fl >= 0 && (fl & FD_CLOEXEC), "fcntl(F_DUPFD_CLOEXEC)");
+		if (d >= 0) close(d);
+		if (rp == 0) { close(p[0]); close(p[1]); }
+	}
+	stage("ABI tests finished");
+}
+
 // ------------------------------------------------------------------------- part 2: Ruby
 static VALUE rb_klog(VALUE, VALUE str) {
 	klog("rb: %s", StringValueCStr(str));
@@ -366,9 +512,11 @@ int main() {
 	notify("RUBYTEST 1/3: started (capture klog on port 3232)");
 	capture_stderr();
 	test_clocks();
+	test_abi();
+	klog("CLOCK+ABI TESTS: %d failed", g_clock_fails);
 	{
 		char buf[128];
-		snprintf(buf, sizeof(buf), g_clock_fails ? "RUBYTEST 2/3: clocks: %d FAILED (see klog), starting Ruby" : "RUBYTEST 2/3: clocks ALL OK, starting Ruby", g_clock_fails);
+		snprintf(buf, sizeof(buf), g_clock_fails ? "RUBYTEST 2/3: clock/ABI: %d FAILED (see klog), starting Ruby" : "RUBYTEST 2/3: clock+ABI tests ALL OK, starting Ruby", g_clock_fails);
 		notify(buf);
 	}
 	// mkxp-z runs RGSS on its own thread too; give it a roomy stack

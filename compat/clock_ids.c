@@ -14,6 +14,7 @@
 #include <signal.h>
 #include <stdint.h>
 #include <time.h>
+#include "bsd_abi.h"
 
 /* FreeBSD <sys/time.h> / <sys/signal.h> values */
 enum {
@@ -146,7 +147,8 @@ int __wrap_timer_create(clockid_t c, struct sigevent *restrict evp, timer_t *res
 		case SIGEV_SIGNAL: kev.sigev_notify = BSD_SIGEV_SIGNAL; break;
 		default: errno = ENOTSUP; return -1; /* SIGEV_THREAD: not supported by musl's PS4 build either */
 		}
-		kev.sigev_signo = evp->sigev_signo;
+		kev.sigev_signo = evp->sigev_notify == SIGEV_SIGNAL ? bsd_signo(evp->sigev_signo) : 0;
+		if (kev.sigev_signo < 0) { errno = EINVAL; return -1; }
 		kev.sigev_value = evp->sigev_value;
 		kevp = &kev;
 	}

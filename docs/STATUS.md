@@ -1,6 +1,6 @@
 # Status / handoff (update at every save)
 
-Last update: 2026-11-23 (session 2, after run 2)
+Last update: 2026-11-23 (session 3, after run 4)
 
 ## Done
 - Phase 1: easyrpg-ps4 toolchain reproduced in WSL; smoke test + EasyRPG confirmed on PS4 (klog).
@@ -13,17 +13,19 @@ Last update: 2026-11-23 (session 2, after run 2)
   Desktop\ps4-builds\phase4\IV0001-RBTS00001_00-MKXPZRUBYTEST000.pkg ("mkxp-z Ruby Test").
 
 ## Waiting on the user
-Run 4 of rubytest (same pkg path). Clocks are fixed and verified (run 3: ALL OK). Run 3 then died in
-ruby_init (ruby_setup failed -> exit -> SIGSYS). Run 4 logs the exception ("ruby_setup FAILED" + class/
-message/backtrace) and Ruby's stderr ("stderr: ..."). Output starts after line 2747 of
-~/ps4/logs/klog-rubytest.txt.
+Run 5 of rubytest (same pkg path, rebuilt 15:57). Run 4 result: clocks ALL OK; ruby_setup failed in
+Init_Cont because sysconf(_SC_PAGESIZE) used Linux numbering against FreeBSD libkernel. Session 3
+audited all musl-constant vs libkernel mismatches (NOTES "Run 4 + musl constants" table) and added
+wrappers: compat/abi_signals.c (SA_SIGINFO was BSD SA_RESETHAND, SIG_BLOCK invalid, signal numbers,
+stack_t) and compat/abi_misc.c (sysconf, rlimit, F_DUPFD_CLOEXEC). Ruby patch: FiberError defined early.
+Run 5 output starts after line 3506 of ~/ps4/logs/klog-rubytest.txt.
 
 ## Next
-1. Read run 3's klog (lines "<RBTEST> PASS/FAIL ..."). Clock IDs: confirmed wrong, fixed with
-   --wrap (every final link must use pkg-config ps4compat, incl. mkxp-z's meson link). Proper
-   header fix for upstream is written up in NOTES.
-2. Fix any Ruby FAILs, then Phase 5: meson cross file + build mkxp-z (window/clear-color test, then
-   RGSS boot), Piglet with modules from /data/mkxp-z/modules/ (SDL_HINT_PS4_PIGLET_MODULES_PATH).
+1. Read run 5's klog: "<RBTEST> PASS/FAIL" for the ABI stages, then ruby_setup and the Ruby script
+   (Fiber, Thread, GC, encodings...). Fix FAILs.
+2. Phase 5: meson cross file + build mkxp-z (window/clear-color test, then RGSS boot). Every final link
+   must use pkg-config ps4compat (wraps). Piglet with modules from /data/mkxp-z/modules/
+   (SDL_HINT_PS4_PIGLET_MODULES_PATH).
 
 ## Rebuild from scratch (order)
 easyrpg-ps4/scripts/build-toolchain.sh, build-deps.sh (SRC=~/ps4/src), then
