@@ -1,6 +1,6 @@
 # Status / handoff (update at every save)
 
-Last update: 2026-11-23 (session 3, after run 4)
+Last update: 2026-11-23 (session 3, after run 5)
 
 ## Done
 - Phase 1: easyrpg-ps4 toolchain reproduced in WSL; smoke test + EasyRPG confirmed on PS4 (klog).
@@ -13,15 +13,12 @@ Last update: 2026-11-23 (session 3, after run 4)
   Desktop\ps4-builds\phase4\IV0001-RBTS00001_00-MKXPZRUBYTEST000.pkg ("mkxp-z Ruby Test").
 
 ## Waiting on the user
-Run 5 of rubytest (same pkg path, rebuilt 15:57). Run 4 result: clocks ALL OK; ruby_setup failed in
-Init_Cont because sysconf(_SC_PAGESIZE) used Linux numbering against FreeBSD libkernel. Session 3
-audited all musl-constant vs libkernel mismatches (NOTES "Run 4 + musl constants" table) and added
-wrappers: compat/abi_signals.c (SA_SIGINFO was BSD SA_RESETHAND, SIG_BLOCK invalid, signal numbers,
-stack_t) and compat/abi_misc.c (sysconf, rlimit, F_DUPFD_CLOEXEC). Ruby patch: FiberError defined early.
-Run 5 output starts after line 3506 of ~/ps4/logs/klog-rubytest.txt.
+Run 6 of rubytest (same pkg path, rebuilt 16:05). Run 5: ABI wrappers verified, ruby_setup works; the
+script failed only because rubytest skipped ruby_options (builtins), now fixed (NOTES "Run 5 result").
+klog capture is appended to ~/ps4/logs/klog-rubytest.txt; run 6 starts after line 4123.
 
 ## Next
-1. Read run 5's klog: "<RBTEST> PASS/FAIL" for the ABI stages, then ruby_setup and the Ruby script
+1. Read run 6's klog: "<RBTEST> PASS/FAIL" for the ABI stages, then ruby_setup and the Ruby script
    (Fiber, Thread, GC, encodings...). Fix FAILs.
 2. Phase 5: meson cross file + build mkxp-z (window/clear-color test, then RGSS boot). Every final link
    must use pkg-config ps4compat (wraps). Piglet with modules from /data/mkxp-z/modules/

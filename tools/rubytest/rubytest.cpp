@@ -18,6 +18,7 @@
 #include <cstdlib>
 #include <orbis/libkernel.h>
 #include <orbis/SystemService.h>
+#include <orbis/Sysmodule.h>
 // Without this, ruby.h #defines vsnprintf -> ruby_vsnprintf, whose %f path allocates through
 // ruby_xmalloc and needs the VM: klog() of a float before ruby_init() crashed (SIGSEGV, addr 0x450).
 #define RUBY_DONT_SUBST
@@ -487,7 +488,27 @@ static void *ruby_thread(void *) {
 			return nullptr;
 		}
 		klog("ruby_setup done");
-		ruby_init_loadpath();
+		// same as mkxp-z (binding-mri.cpp): ruby_options loads the builtin .rb features (pack.rb,
+		// kernel.rb, ...: Array#pack, Kernel#class, ...), the load path and encodings. Run 5 skipped it.
+		const char *ropts[] = {"rubytest", "-e "};
+		void *node = ruby_options(2, const_cast<char **>(ropts));
+		int nst = 0;
+		bool valid = ruby_executable_node(node, &nst);
+		if (valid) nst = ruby_exec_node(node);
+		if (nst || !valid) {
+			klog("ruby_options/exec_node FAILED: valid=%d state=%d", (int)valid, nst);
+			VALUE err = rb_errinfo();
+			if (!NIL_P(err)) {
+				int s2 = 0;
+				VALUE m = rb_protect(describe_exc, err, &s2);
+				klog("  %s: %s", rb_obj_classname(err), s2 ? "(describing raised again)" : StringValueCStr(m));
+			}
+			notify("RUBYTEST 3/3: ruby_options FAILED (see klog)");
+			return nullptr;
+		}
+		klog("ruby_options done");
+		rb_enc_set_default_internal(rb_enc_from_encoding(rb_utf8_encoding()));
+		rb_enc_set_default_external(rb_enc_from_encoding(rb_utf8_encoding()));
 		ruby_script("rubytest");
 		rb_define_global_function("klog", RUBY_METHOD_FUNC(rb_klog), 1);
 		int state = 0;
@@ -509,8 +530,12 @@ static void *ruby_thread(void *) {
 }
 
 int main() {
+	// LoadExec("EXIT") needs libSceSystemService, which isn't loaded by default (run 4/5 crashed at
+	// exit: PRX_NOT_RESOLVED_FUNCTION). mkxp-z gets it from SDL2's PS4 video init.
+	int smr = sceSysmoduleLoadModuleInternal(ORBIS_SYSMODULE_INTERNAL_SYSTEM_SERVICE);
 	notify("RUBYTEST 1/3: started (capture klog on port 3232)");
 	capture_stderr();
+	klog("load SystemService module: 0x%x", smr);
 	test_clocks();
 	test_abi();
 	klog("CLOCK+ABI TESTS: %d failed", g_clock_fails);

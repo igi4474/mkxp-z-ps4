@@ -252,3 +252,19 @@ rubytest run 5 adds "ABI" stages: sysconf values (+ the unwrapped sysconf(30) Ru
 the fiber-pool mmap/mprotect pattern, SIGUSR1 SA_SIGINFO delivery + handler kept, SIGUSR2
 block/pending/unblock, signal() return, sigaltstack round trip, getrlimit, F_DUPFD_CLOEXEC.
 sleep_ms() now resumes after EINTR.
+
+### Run 5 result (klog lines 3507-4123)
+- ABI probes: all PASS except F_DUPFD_CLOEXEC. Measured: page size 16384 (getpagesize, sysconf(47)),
+  8 CPUs, CLK_TCK 128, OPEN_MAX/RLIMIT_NOFILE 13952, RLIMIT_STACK 2 MB, PHYS_PAGES 157844; the unwrapped
+  sysconf(30) Ruby used to get returns -1. Fiber-pool pattern (32 x 672 KB + PROT_NONE guards) works.
+  The FreeBSD sysconf numbers in abi_misc.c are confirmed for PAGESIZE/NPROCESSORS/CLK_TCK/OPEN_MAX.
+- F_DUPFD_CLOEXEC (17) -> EOPNOTSUPP: the PS4 kernel predates it; now emulated (F_DUPFD + F_SETFD).
+- **ruby_setup done.** The script then failed: `undefined method 'pack'` / `'class'`. Ruby 3.1 defines
+  those in builtin .rb features (pack.rb, kernel.rb, ...) that ruby_options loads; rubytest now does
+  ruby_options({"rubytest", "-e "}) + ruby_exec_node + UTF-8 default encodings, exactly as mkxp-z.
+- Exit crash (also in run 4): `sceSystemServiceLoadExec` unresolved (PRX_NOT_RESOLVED_FUNCTION,
+  "Call to unpatched function", NID 0x26806A490B75CB20). libSceSystemService is NEEDED but not loaded
+  automatically; it needs sceSysmoduleLoadModuleInternal(ORBIS_SYSMODULE_INTERNAL_SYSTEM_SERVICE)
+  (SDL2's PS4 video init does that for mkxp-z). rubytest loads it at startup now.
+- Symbolizing klog addresses: use build/rubytest.oelf with address - 0x400000 (eboot load base);
+  readelf shows garbage DT_NEEDED strings for .oelf files (also the working smoke test): ignore that.

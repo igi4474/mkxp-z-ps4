@@ -146,10 +146,10 @@ int __wrap_setrlimit(int res, const struct rlimit *rl)
 
 /* ------------------------------------------------------------------ fcntl */
 /* F_DUPFD..F_SETFL and F_GETLK/F_SETLK/F_SETLKW (11-13) already have the FreeBSD numbers.
- * Translated: F_DUPFD_CLOEXEC (Linux 1030, FreeBSD 17). Not translated (unused): F_GETOWN/F_SETOWN,
- * and record locks' struct flock / F_RDLCK.. values (Ruby's File#flock uses flock(2)). */
-#define BSD_F_DUPFD_CLOEXEC 17
-
+ * F_DUPFD_CLOEXEC (Linux 1030, FreeBSD 10+: 17) doesn't exist in the PS4 kernel at all (run 5: 17 ->
+ * EOPNOTSUPP), so it is emulated with F_DUPFD + F_SETFD (not atomic, but nothing forks on PS4).
+ * Not translated (unused): F_GETOWN/F_SETOWN, and record locks' struct flock / F_RDLCK.. values
+ * (Ruby's File#flock uses flock(2)). */
 int __real_fcntl(int, int, ...);
 
 int __wrap_fcntl(int fd, int cmd, ...)
@@ -158,7 +158,15 @@ int __wrap_fcntl(int fd, int cmd, ...)
 	va_start(ap, cmd);
 	long arg = va_arg(ap, long); /* int or pointer; every fcntl command takes at most one */
 	va_end(ap);
-	if (cmd == F_DUPFD_CLOEXEC)
-		cmd = BSD_F_DUPFD_CLOEXEC;
+	if (cmd == F_DUPFD_CLOEXEC) {
+		int nfd = __real_fcntl(fd, F_DUPFD, arg);
+		if (nfd >= 0 && __real_fcntl(nfd, F_SETFD, FD_CLOEXEC) < 0) {
+			int e = errno;
+			close(nfd);
+			errno = e;
+			return -1;
+		}
+		return nfd;
+	}
 	return __real_fcntl(fd, cmd, arg);
 }
