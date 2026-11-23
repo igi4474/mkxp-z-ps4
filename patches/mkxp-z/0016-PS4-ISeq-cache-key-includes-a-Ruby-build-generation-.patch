@@ -1,0 +1,29 @@
+From 4a31e4ffc2db02854e4d0ca7bcbb0a8049b59754 Mon Sep 17 00:00:00 2001
+From: igi4474 <igi4474@users.noreply.github.com>
+Date: Mon, 23 Nov 2026 22:03:52 +0100
+Subject: [PATCH] PS4: ISeq cache key includes a Ruby build generation (rbgen2
+ = Bug #19880 fix)
+
+---
+ binding/binding-mri.cpp | 5 ++++-
+ 1 file changed, 4 insertions(+), 1 deletion(-)
+
+diff --git a/binding/binding-mri.cpp b/binding/binding-mri.cpp
+index 9a5586af..bb8c818d 100644
+--- a/binding/binding-mri.cpp
++++ b/binding/binding-mri.cpp
+@@ -1184,7 +1184,10 @@ static void runRMXPScripts(BacktraceData &btData) {
+         if (!helperState) {
+             VALUE mod = rb_const_get(rb_cObject, rb_intern("PS4ISeqCache"));
+             /* build ID: mkxp-z git hash + compile time of this file (catches uncommitted builds) */
+-            std::string build = std::string(MKXPZ_GIT_HASH) + "-" + __DATE__ + "-" + __TIME__;
++            /* PS4_RUBY_GEN: bump whenever the PS4 Ruby build changes without a version change
++             * (patches, configure flags) so bytecode from the old compiler is never reused.
++             * rbgen2 = Bug #19880 write-barrier fix (compile.c). */
++            std::string build = std::string("rbgen2-") + MKXPZ_GIT_HASH + "-" + __DATE__ + "-" + __TIME__;
+             VALUE setupArgs[] = {rb_utf8_str_new_cstr(iseqCacheDir.c_str()),
+                                  rb_utf8_str_new_cstr(build.c_str())};
+             VALUE verDir = rb_funcall2(mod, rb_intern("setup"), 2, setupArgs);
+-- 
+2.43.0
+

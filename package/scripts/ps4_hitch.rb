@@ -6,7 +6,8 @@ module PS4Hitch
   @gc_count = GC.count
   @major = GC.stat(:major_gc_count)
   @frames = 0
-  # debug: /data/mkxp-z/debug-gc-stress -> full GC every 120 frames (~2 s) to reproduce GC bugs fast
+  # debug: /data/mkxp-z/debug-gc-stress -> MINOR GC every 30 frames (~0.5 s): exercises the
+  # generational/write-barrier paths (a full GC marks everything and would hide such bugs)
   @gc_stress = File.exist?('/data/mkxp-z/debug-gc-stress') rescue false
   @stress_runs = 0
   @win_start = nil
@@ -26,10 +27,10 @@ module PS4Hitch
         System.puts("[hitch] #{ms.round} ms, GC #{gt - @gc_time} ms (#{gc - @gc_count} runs, #{mj - @major} major), scene #{scene}")
       end
     end
-    if @gc_stress && @frames % 120 == 119
-      GC.start(full_mark: true, immediate_sweep: true)
+    if @gc_stress && @frames % 30 == 29
+      GC.start(full_mark: false, immediate_sweep: true)
       @stress_runs += 1
-      System.puts("[gcstress] #{@stress_runs} forced full GCs") if @stress_runs % 30 == 1
+      System.puts("[gcstress] #{@stress_runs} forced minor GCs") if @stress_runs % 120 == 1
     end
     @gc_time = GC.stat(:time); @gc_count = GC.count; @major = GC.stat(:major_gc_count)
     @frames += 1

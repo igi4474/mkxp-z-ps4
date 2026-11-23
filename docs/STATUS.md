@@ -181,3 +181,19 @@ Commit locally ("saves") regularly; don't push.
 - Step 2 (if confirmed): Ruby 3.1.3 -> 3.1.7 (mkxp-z wrap overlay has a regenerated configure for
   3.1.3: needs checking), retest with the stress flag. REMOVE the flag file afterwards.
 - /data/mkxp-z also holds the game's save dirs ("もんむす・くえすと！ＲＰＧ", "mkxp-z", ...) - never touch.
+- Run 14 (21:38, stress = forced FULL GC every 120 frames): ~250 full GCs incl. battles, NO crash,
+  clean exit. Cache boot: scripts done at 20.0 s (was 40.9), 315 sections from cache in 2.3 s, 210
+  SkillWords 4.7 s (was 18). DataEx 32.6 s (GC 7.7 s). A full GC costs ~1.6 s with this heap.
+- Analysis: full GCs mark everything -> hide missing-write-barrier bugs; the crash run was the FIRST
+  boot (compile path), run 14 loaded from cache. Bug #19880 fix (ruby_3_1 e031eff, after 3.1.4, so
+  3.1.5+) adds write barriers in compile.c new_insn_core for operands incl. TS_CALLDATA (ci) - ci is
+  what rb_vm_search_method_slowpath/vm_ccs_push use. Not reproduced on PC (host 3.1.3, GC.stress=1,
+  OLDOBJECT_LIMIT_FACTOR=0, disasm compare vs reference: identical) - upstream repro needs a
+  RUBY_DEBUG_ENV build. Applied anyway (35 lines, compile.c only, applies cleanly):
+  patches/ruby-3.1-ps4-0001-bug19880-iseq-insn-write-barrier.patch; Ruby rebuilt; new_insn_core now
+  calls rb_gc_writebarrier (checked in eboot).
+- Patch 0016: cache folder name starts with "rbgen2-" (bump on any Ruby build change without a
+  version change) so bytecode from the old compiler is never reused.
+- Stress switch now = forced MINOR GC every 30 frames (still /data/mkxp-z/debug-gc-stress, present).
+  Packaged 22:03. Run 15 pending: first boot (recompile, ~40 s) + play, then reboot + play.
+- Option if crashes continue: full Ruby 3.1.7 upgrade (mkxp-z overlay configure is for 3.1.3).
