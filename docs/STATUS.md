@@ -10,8 +10,8 @@ Last update: 2026-11-23
 - Piglet/Shacc devkit modules uploaded to the PS4: /data/mkxp-z/modules/ (sizes verified).
 
 ## Next
-- Phase 4: host Ruby 3.1.3 (~/ps4/tools/hostruby, baseruby), then cross-compile mkxp-z's patched
-  Ruby 3.1 as a static lib for PS4.
+- Phase 4 (in progress): Ruby 3.1.3 for PS4 builds (scripts/build-ruby.sh). Hardware test package
+  tools/rubytest -> Desktop\ps4-builds\phase4\IV0001-RBTS00001_00-MKXPZRUBYTEST000.pkg (clock IDs + Ruby boot).
 
 ## Layout on this PC
 - ~/ps4/src: all sources (mkxp-z, deps, toolchain sources); ~/ps4/src/mkxp-deps: phase 3 tarballs

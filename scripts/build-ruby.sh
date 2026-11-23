@@ -100,4 +100,29 @@ echo ">>> PS4 ruby build (libruby-static + static extensions)"
 cd "$RB"
 make -j"$(nproc)" > "$LOG/ps4-build.log" 2>&1 || { echo "build failed ($LOG/ps4-build.log)"; grep -E "error" "$LOG/ps4-build.log" | head -20; exit 1; }
 make install-nodoc > "$LOG/ps4-install.log" 2>&1 || { echo "install failed ($LOG/ps4-install.log)"; tail -20 "$LOG/ps4-install.log"; exit 1; }
+
+echo ">>> static extension archives + ruby-3.1.pc"
+# With --with-static-linked-ext the extensions stay in the build tree (ext/**/*.a + ext/extinit.a);
+# collect them next to libruby-static.a and describe the whole set in a pkg-config file.
+EXTDIR="$RD/lib/ruby-static-ext"
+rm -rf "$EXTDIR" && mkdir -p "$EXTDIR"
+( cd "$RB/ext" && find . -name '*.a' ! -name extinit.a | sort ) | while read -r a; do
+  cp "$RB/ext/$a" "$EXTDIR/$(echo "${a#./}" | tr / _)"
+done
+cp "$RB/ext/extinit.a" "$RD/lib/libruby-extinit.a"
+EXTLIBS=$(cd "$EXTDIR" && ls *.a | sed 's#^#${libdir}/ruby-static-ext/#' | tr '\n' ' ')
+ARCHHDR=$(cd "$RD/include/ruby-3.1.0" && ls -d x86_64-* | head -1)
+mkdir -p "$P/lib/pkgconfig"
+cat > "$P/lib/pkgconfig/ruby-3.1.pc" <<EOPC
+prefix=$RD
+libdir=\${prefix}/lib
+includedir=\${prefix}/include/ruby-3.1.0
+Name: Ruby
+Description: Ruby 3.1.3 for PS4 (static, statically linked extensions)
+Version: 3.1.3
+Requires: zlib libffi yaml-0.1
+Libs: \${libdir}/libruby-extinit.a $EXTLIBS \${libdir}/libruby-static.a -lm
+Cflags: -I\${includedir} -I\${includedir}/$ARCHHDR
+EOPC
+echo "    $(ls "$EXTDIR" | wc -l) extension archives; pkg-config: ruby-3.1"
 echo "PS4 ruby ready in $RD"
