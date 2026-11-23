@@ -59,9 +59,12 @@ module PS4Hitch
 end
 # slow asset loads (>= 15 ms): images, audio, data files
 module PS4Hitch
-  def self.load_log(kind, name, t0)
+  def self.gct() GC.stat(:time) rescue 0 end
+  def self.load_log(kind, name, t0, g0 = nil)
     ms = ((now - t0) * 1000).round
-    System.puts("[load] #{kind} #{name} #{ms} ms") if ms >= 15
+    return if ms < 15
+    gc = g0 ? ", GC #{gct - g0} ms" : ""
+    System.puts("[load] #{kind} #{name} #{ms} ms#{gc}")
   end
 end
 class Bitmap
@@ -88,9 +91,9 @@ end
 module Kernel
   alias_method :ps4_hitch_load_data, :load_data
   def load_data(*a)
-    t0 = PS4Hitch.now
+    t0 = PS4Hitch.now; g0 = PS4Hitch.gct
     r = ps4_hitch_load_data(*a)
-    PS4Hitch.load_log("data", a[0], t0)
+    PS4Hitch.load_log("data", a[0], t0, g0)
     r
   end
   private :load_data, :ps4_hitch_load_data

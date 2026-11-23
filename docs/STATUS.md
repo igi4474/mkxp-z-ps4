@@ -95,7 +95,13 @@ Last update: 2026-11-23 (session 5: first real VX Ace game, Win32API stubs)
   the whole file, so it's Marshal.load + GC: ~16 s GC, 23 majors during startup).
 - Patch 0012: ps4.cpp sets RUBY_GC_HEAP_INIT_SLOTS=4M, OLDOBJECT_LIMIT_FACTOR=4, malloc limits
   64M/256M, oldmalloc 128M/512M (setenv overwrite=0; read by ruby_options). SoundEmitter logs
-  "SE load:" lookup/new/decode/upload ms for loads >= 15 ms. Packaged 20:31. Run 12 pending.
+  "SE load:" lookup/new/decode/upload ms for loads >= 15 ms. Packaged 20:31.
+- Run 12: user: sound fine, fewer hitches, D-pad + stick move. GC tuning: startup 85 GCs/23 major/
+  16.0 s -> 15/6/9.6 s. DataEx still 31.2 s (so mostly Marshal.load itself, not GC). SE first loads:
+  Sound_NewSample 64-317 ms + DecodeAll 15-284 ms, upload ~0, lookup ~10-20 ms; scales with file
+  size -> unbuffered PhysFS reads (stb_vorbis reads bytes; one kernel read each).
+- Patch 0013: initReadOps calls PHYSFS_setBuffer(64 KB) for every opened file. ps4_hitch.rb [load]
+  data lines now include GC ms. Packaged 20:47. Run 13 pending.
 
 ## Waiting on the user
 Nothing. BigGame is in /data/mkxp-z/game and playable.

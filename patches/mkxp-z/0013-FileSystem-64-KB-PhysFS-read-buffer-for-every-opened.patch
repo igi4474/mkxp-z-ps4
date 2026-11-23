@@ -1,0 +1,28 @@
+From 2ccec70552b459f7e9a4e646fb09c7666ec22095 Mon Sep 17 00:00:00 2001
+From: igi4474 <igi4474@users.noreply.github.com>
+Date: Mon, 23 Nov 2026 20:47:28 +0100
+Subject: [PATCH] FileSystem: 64 KB PhysFS read buffer for every opened file
+ (byte-wise readers were syscall-bound)
+
+---
+ src/filesystem/filesystem.cpp | 4 ++++
+ 1 file changed, 4 insertions(+)
+
+diff --git a/src/filesystem/filesystem.cpp b/src/filesystem/filesystem.cpp
+index b70535dc..1c6a3e73 100644
+--- a/src/filesystem/filesystem.cpp
++++ b/src/filesystem/filesystem.cpp
+@@ -246,6 +246,10 @@ static const char *findExt(const char *filename) {
+ }
+ 
+ static void initReadOps(PHYSFS_File *handle, SDL_RWops &ops, bool freeOnClose) {
++  /* PhysFS files are unbuffered by default: decoders that read a few bytes at a
++   * time (stb_vorbis in SDL_sound) then make one kernel read per call. On PS4 that
++   * made first-time SE loads take 100-600 ms. */
++  PHYSFS_setBuffer(handle, 64 * 1024);
+   ops.size = SDL_RWopsSize;
+   ops.seek = SDL_RWopsSeek;
+   ops.read = SDL_RWopsRead;
+-- 
+2.43.0
+
