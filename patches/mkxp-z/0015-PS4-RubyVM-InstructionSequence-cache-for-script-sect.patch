@@ -1,15 +1,15 @@
-From 4ee7352a3f4f72630d661a0ee8a93cc8b243715f Mon Sep 17 00:00:00 2001
+From 641c75e19dfd4998998b345cf31719224fec384c Mon Sep 17 00:00:00 2001
 From: igi4474 <igi4474@users.noreply.github.com>
 Date: Mon, 23 Nov 2026 20:57:01 +0100
 Subject: [PATCH] PS4: RubyVM::InstructionSequence cache for script sections
  (/data/mkxp-z/cache/<game>/<ruby>-<build>/, fsync+rename writes)
 
 ---
- binding/binding-mri.cpp | 136 ++++++++++++++++++++++++++++++++++++++++
- 1 file changed, 136 insertions(+)
+ binding/binding-mri.cpp | 173 ++++++++++++++++++++++++++++++++++++++++
+ 1 file changed, 173 insertions(+)
 
 diff --git a/binding/binding-mri.cpp b/binding/binding-mri.cpp
-index cb2b70d8..1edd6841 100644
+index cb2b70d8..9a5586af 100644
 --- a/binding/binding-mri.cpp
 +++ b/binding/binding-mri.cpp
 @@ -841,6 +841,20 @@ static VALUE evalHelper(evalArg *arg) {
@@ -45,7 +45,7 @@ index cb2b70d8..1edd6841 100644
      /* Execute postload scripts */
      const Config &conf = shState->rtData().config;
      for (std::vector<std::string>::const_iterator i = conf.postloadScripts.begin();
-@@ -1038,6 +1057,109 @@ static void runRMXPScripts(BacktraceData &btData) {
+@@ -1038,6 +1057,146 @@ static void runRMXPScripts(BacktraceData &btData) {
      
  #ifdef __PS4__
      Debug() << "scripts decoded:" << scriptCount << "at" << SDL_GetTicks() << "ms";
@@ -61,7 +61,14 @@ index cb2b70d8..1edd6841 100644
 +        while (!folder.empty() && folder.back() == '/') folder.pop_back();
 +        size_t slash = folder.find_last_of('/');
 +        std::string base = (slash == std::string::npos) ? folder : folder.substr(slash + 1);
-+        if (base.empty()) base = "game";
++        /* The cache cleanup deletes inside /data/mkxp-z/cache/<base>, so <base> must be exactly one
++         * plain path component: no separators or control bytes, and never "", "." or ".." (or any
++         * all-dots name). UTF-8 (e.g. Japanese folder names) is kept as is. */
++        for (char &c : base)
++            if (c == '/' || c == '\\' || (unsigned char)c < 0x20 || c == 0x7f)
++                c = '_';
++        if (base.find_first_not_of('.') == std::string::npos)
++            base = "game";
 +        iseqCacheDir = std::string("/data/mkxp-z/cache/") + base;
 +    }
 +    static const char iseqHelper[] =
@@ -69,9 +76,24 @@ index cb2b70d8..1edd6841 100644
 +        "  @hits = 0; @misses = 0; @ms_load = 0.0; @ms_compile = 0.0\n"
 +        "  @enabled = !File.exist?('/data/mkxp-z/no-iseq-cache')\n"
 +        "  class << self; attr_reader :hits, :misses, :enabled; end\n"
-+        "  def self.rm_rf(path)\n"
-+        "    if File.directory?(path)\n"
-+        "      Dir.children(path).each { |c| rm_rf(File.join(path, c)) }\n"
++        "  ROOT = '/data/mkxp-z/cache'\n"
++        "  def self.plain_name?(n)\n"
++        "    n.is_a?(String) && !n.empty? && n !~ /\\A\\.+\\z/ && n !~ %r{[/\\\\\\x00-\\x1f\\x7f]}\n"
++        "  end\n"
++        "  # true only if path is strictly inside base (both made absolute, '..' resolved)\n"
++        "  def self.inside?(base, path)\n"
++        "    b = File.expand_path(base); q = File.expand_path(path)\n"
++        "    q.start_with?(b + '/') && q.length > b.length + 1\n"
++        "  end\n"
++        "  # delete path (file, symlink or folder tree) - refuses anything not strictly inside base;\n"
++        "  # never follows symlinks (lstat; a symlink is removed as a link)\n"
++        "  def self.rm_rf(base, path)\n"
++        "    raise \"refusing to delete outside #{base}: #{path}\" unless inside?(base, path)\n"
++        "    if File.lstat(path).directory?\n"
++        "      Dir.children(path).each do |c|\n"
++        "        raise \"odd entry #{c.inspect}\" unless plain_name?(c)\n"
++        "        rm_rf(base, File.join(path, c))\n"
++        "      end\n"
 +        "      Dir.rmdir(path)\n"
 +        "    else\n"
 +        "      File.delete(path)\n"
@@ -82,13 +104,28 @@ index cb2b70d8..1edd6841 100644
 +        "  def self.setup(dir, build)\n"
 +        "    return nil unless @enabled\n"
 +        "    ver = \"#{RUBY_VERSION}p#{RUBY_PATCHLEVEL}-#{build}\".gsub(/[^0-9A-Za-z._-]/, '_')\n"
-+        "    ['/data/mkxp-z/cache', dir].each { |d| Dir.mkdir(d) unless File.directory?(d) }\n"
++        "    game = File.basename(dir)\n"
++        "    unless File.dirname(dir) == ROOT && plain_name?(game) && plain_name?(ver) &&\n"
++        "           File.expand_path(dir) == File.join(ROOT, game)\n"
++        "      raise \"unsafe cache folder #{dir.inspect}\"\n"
++        "    end\n"
++        "    [ROOT, dir].each do |d|\n"
++        "      if File.symlink?(d) || (File.exist?(d) && !File.directory?(d))\n"
++        "        raise \"#{d} is not a plain folder\"\n"
++        "      end\n"
++        "      Dir.mkdir(d) unless File.directory?(d)\n"
++        "    end\n"
 +        "    Dir.children(dir).each do |c|\n"
 +        "      next if c == ver\n"
 +        "      System.puts(\"[iseq] removing stale cache #{dir}/#{c}\")\n"
-+        "      rm_rf(File.join(dir, c)) rescue System.puts(\"[iseq] can't remove #{c}\")\n"
++        "      begin\n"
++        "        rm_rf(dir, File.join(dir, c))\n"
++        "      rescue Exception => e\n"
++        "        System.puts(\"[iseq] not removed: #{e.class}: #{e.message}\")\n"
++        "      end\n"
 +        "    end\n"
 +        "    @dir = File.join(dir, ver)\n"
++        "    rm_rf(dir, @dir) if File.symlink?(@dir) || (File.exist?(@dir) && !File.directory?(@dir))\n"
 +        "    Dir.mkdir(@dir) unless File.directory?(@dir)\n"
 +        "    @dir\n"
 +        "  rescue Exception => e\n"
@@ -155,7 +192,7 @@ index cb2b70d8..1edd6841 100644
  #endif
      /* Execute preloaded scripts */
      for (std::vector<std::string>::const_iterator i = conf.preloadScripts.begin();
-@@ -1108,7 +1230,21 @@ static void runRMXPScripts(BacktraceData &btData) {
+@@ -1108,7 +1267,21 @@ static void runRMXPScripts(BacktraceData &btData) {
              size_t gcStart = rb_gc_count();
              Debug() << "script" << buf << "(" << (long)RSTRING_LEN(scriptDecoded) << "bytes) at" << scriptStart << "ms";
  #endif

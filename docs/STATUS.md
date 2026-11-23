@@ -119,7 +119,14 @@ Last update: 2026-11-23 (session 5: first real VX Ace game, Win32API stubs)
 - User follow-up: cache folder now /data/mkxp-z/cache/<game>/<RUBY_VERSION>p<PATCHLEVEL>-<git hash>-
   <compile date/time of binding-mri.cpp>/ (other subfolders + old flat files removed at boot);
   writes = tmp file + flush + fsync + rename. Retested on PC. Patch 0015 amended.
-- Packaged 21:03. Run 13 pending: boot TWICE (1st fills cache, 2nd uses it).
+- Cleanup safety audit (user asked): found holes - gameFolder ending in ".." -> cache/.. = /data/mkxp-z
+  would have been wiped; "." -> whole cache root; rm_rf followed dir symlinks; no containment check.
+  Fixed: C maps "", all-dots, '/', '\\', control bytes -> "game"/"_" (UTF-8 kept); Ruby setup refuses
+  unless dir == /data/mkxp-z/cache/<plain name> (expand_path checked); rm_rf(base, path) refuses
+  anything not strictly inside base, uses lstat (symlinks removed as links, never followed);
+  symlinked version folder replaced by a real one. Hostile-case tests on PC all pass (decoy game/
+  save/outside files survive). Patch 0015 amended.
+- Packaged 21:03. Superseded by 21:18 package. Run 13 pending: boot TWICE (1st fills cache, 2nd uses it).
 - Decision (user): DataEx 31 s - measure GC share first; if GC isn't the bulk, skip the mimalloc
   swap for now (one-time ~30 s load is acceptable).
 - mimalloc idea (only if GC is NOT the bulk... see decision below): musl reserves ~2.5 GB flexible
