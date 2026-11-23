@@ -81,7 +81,12 @@ Last update: 2026-11-23 (session 5: first real VX Ace game, Win32API stubs)
   buffer!" logged just before (investigate). Real error should be in /data/mkxp-z/game/errors.txt.
 - Fixes: win32_wrap logs once per dll:func in a class hash (no ivar); package/scripts/ps4_errlog.rb
   (postloadScript) logs [fatal] class/message/backtrace before MessageBox.fatalerror; ps4_hitch.rb
-  also logs [load] bitmap/audio/load_data >= 15 ms. Packaged 20:03. Run 11 pending.
+  also logs [load] bitmap/audio/load_data >= 15 ms. Packaged 20:03. 
+- errors.txt (FTP download, user OK'd): Errno::ENOENT "tmp" in Cache.create_large_bitmap (script 146
+  ベース/Module:1120): for bitmaps > 4M px the game writes a blank PNG "tmp" into the game dir and
+  loads it with Bitmap.new; mkxp-z's path cache (built at startup) doesn't know runtime-created files.
+- Patch 0011: FileSystem::openRead falls back to PHYSFS_enumerate (case-sensitive) when the path
+  cache has no match. Packaged 20:05. Run 11 pending (battle).
 
 ## Waiting on the user
 A real VX Ace game to try (put in /data/mkxp-z/game; FTP upload is allowed).

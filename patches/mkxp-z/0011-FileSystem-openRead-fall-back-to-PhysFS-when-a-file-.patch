@@ -1,0 +1,51 @@
+From 58a573809c8aa7a8fbc245de7f2967601ec4e2f3 Mon Sep 17 00:00:00 2001
+From: igi4474 <igi4474@users.noreply.github.com>
+Date: Mon, 23 Nov 2026 20:05:58 +0100
+Subject: [PATCH] FileSystem::openRead: fall back to PhysFS when a file isn't
+ in the path cache (files created at runtime)
+
+---
+ src/filesystem/filesystem.cpp | 27 +++++++++++++++++++++++++++
+ 1 file changed, 27 insertions(+)
+
+diff --git a/src/filesystem/filesystem.cpp b/src/filesystem/filesystem.cpp
+index 67c9be0c..b70535dc 100644
+--- a/src/filesystem/filesystem.cpp
++++ b/src/filesystem/filesystem.cpp
+@@ -655,6 +655,33 @@ void FileSystem::openRead(OpenHandler &handler, const char *filename) {
+   if (data.physfsError)
+     throw Exception(Exception::PHYSFSError, "PhysFS: %s", data.physfsError);
+ 
++  if (data.matchCount == 0 && p->havePathCache) {
++    /* Not in the path cache: the file may have been created after the cache
++     * was built (e.g. BigGame writes a blank "tmp" PNG and loads it as a
++     * large Bitmap). Search the real directory, case-sensitive. */
++    char buffer2[512];
++    size_t len2 = strcpySafe(buffer2, filename_nm.c_str(), sizeof(buffer2), -1);
++    char *delim2;
++    for (delim2 = buffer2 + len2; delim2 > buffer2; --delim2)
++      if (*delim2 == '/')
++        break;
++    const bool root2 = (delim2 == buffer2);
++    const char *file2 = buffer2;
++    const char *dir2 = "";
++    if (!root2) {
++      *delim2 = '\0';
++      file2 = delim2 + 1;
++      dir2 = buffer2;
++    }
++    OpenReadEnumData data2(handler, file2, len2 + buffer2 - delim2 - !root2, 0);
++    PHYSFS_enumerate(dir2, openReadEnumCB, &data2);
++
++    if (data2.physfsError)
++      throw Exception(Exception::PHYSFSError, "PhysFS: %s", data2.physfsError);
++    if (data2.matchCount > 0)
++      return;
++  }
++
+   if (data.matchCount == 0)
+     throw Exception(Exception::NoFileError, "%s", filename);
+ }
+-- 
+2.43.0
+
