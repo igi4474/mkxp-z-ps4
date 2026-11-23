@@ -69,7 +69,10 @@ Last update: 2026-11-23 (session 5: first real VX Ace game, Win32API stubs)
   (symbolize: eboot base 0x400000, llvm-symbolizer --no-inlines). glBufferSubData(size 0, NULL) on a
   VBO with no storage (empty first map, 0 ground quads) - a no-op in GL, segfault in Piglet.
 - Patch 0010: GenericBO::uploadSubData skips size 0; TilemapVX ground draw skipped at 0 quads.
-  Packaged 19:34. Run 9 pending.
+  Packaged 19:34. 
+- Run 9: GAME RUNS in-game (New Game OK); user reports occasional hitches; nothing in klog.
+  package/scripts/ps4_hitch.rb (TEMPORARY preload): logs frames > 50 ms with GC ms/runs/major +
+  600-frame summary (fps, worst, GC totals, heap). Packaged 19:45. Run 10 pending.
 
 ## Waiting on the user
 A real VX Ace game to try (put in /data/mkxp-z/game; FTP upload is allowed).
