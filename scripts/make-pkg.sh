@@ -22,6 +22,7 @@ export DOTNET_SYSTEM_GLOBALIZATION_INVARIANT=1
 rm -rf "$OUT" && mkdir -p "$OUT/sce_sys/about" "$OUT/sce_module"
 cp "$BUILD/eboot.bin" "$OUT/eboot.bin"
 cp "$HERE/package/mkxp.json" "$OUT/mkxp.json"
+cp -r "$HERE/package/scripts" "$OUT/scripts"
 cp "$SAMPLE/sce_module/libc.prx" "$SAMPLE/sce_module/libSceFios2.prx" "$OUT/sce_module/"
 cp "$SAMPLE/sce_sys/about/right.sprx" "$OUT/sce_sys/about/"
 python3 "$HERE/scripts/png2x.py" "$SRC/mkxp-z/assets/icon.png" "$OUT/sce_sys/icon0.png"

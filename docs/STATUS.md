@@ -1,6 +1,6 @@
 # Status / handoff (update at every save)
 
-Last update: 2026-11-23 (session 4, phase 5 test game PASSED on hardware: 22/22, ~57 fps)
+Last update: 2026-11-23 (session 5: first real VX Ace game, Win32API stubs)
 
 ## Done
 - Phase 1: easyrpg-ps4 toolchain reproduced in WSL; smoke test + EasyRPG confirmed on PS4 (klog).
@@ -30,6 +30,19 @@ Last update: 2026-11-23 (session 4, phase 5 test game PASSED on hardware: 22/22,
   IV0001-MKXZ00001_00-MKXPZPS400000000.pkg. Test game is still in /data/mkxp-z/game.
 - klog capture stopped at end of session (next session: start one new nc capture before the user
   launches, never probe the port).
+
+## Session 5 log (2026-11-23)
+- Real game in /data/mkxp-z/game: BigGame (VX Ace, unpacked Data/, 316 scripts,
+  Game.rgss3a.old). klog: ~/ps4/logs/klog-game.txt.
+- Game run 1-2: boots fine (Piglet, shaders, path cache) then NameError: Win32API undefined in
+  script 002 Fullscreen++ (we build with use_miniffi=false).
+- Fix (package only, no rebuild): package/scripts/ps4_win32api.rb (MiniFFI/Win32API class whose
+  native part always fails) + copy of mkxp-z win32_wrap.rb (emulates key/cursor calls, others log
+  once and return 0), loaded via "preloadScript" in package/mkxp.json; make-pkg.sh copies
+  package/scripts to /app0/scripts. win32_wrap patched: DLL paths like 'System/WFExit' broke
+  const_defined? (NameError). Other native users in the game: WF-RGSS (125), WFExit (314),
+  GetKeyState (261) - all fine with 0.
+- Package rebuilt -> Desktop\ps4-builds\phase5 (same content id, reinstall over). Game run 3 pending.
 
 ## Waiting on the user
 A real VX Ace game to try (put in /data/mkxp-z/game; FTP upload is allowed).
