@@ -49,7 +49,10 @@ Last update: 2026-11-23 (session 5: first real VX Ace game, Win32API stubs)
   3-125. Note: script 210 SkillWords is 49 MB of Ruby, 208 Present 20 MB (suspects for later).
   Game scripts extracted to the session scratchpad with a small Python Marshal reader.
 - mkxp-z patch 0008: klog line per script section (name, size, start ms, "took" if >= 1 s).
-  Rebuilt + packaged -> Desktop\ps4-builds\phase5 (19:09). Game run 5 pending.
+  Run 5: NOT stalled, just ~1000x slow: every script loads, empty eval 40-100 ms, 15 KB script
+  ~6 s, slower as heap grows (GC suspected). Would need 20+ min for scripts, hours for 208/210.
+- Patch 0008 now also logs GC count per script; package/scripts/ps4_diag.rb (TEMPORARY preload,
+  remove later) logs loop/alloc/eval timings with GC on/off + GC.stat. Packaged 19:16. Run 6 pending.
 
 ## Waiting on the user
 A real VX Ace game to try (put in /data/mkxp-z/game; FTP upload is allowed).
