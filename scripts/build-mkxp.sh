@@ -56,7 +56,7 @@ EOF
 cd "$MKXPZ"
 if [ ! -f "$BUILD/build.ninja" ] || [ "${1:-}" = "--reconfigure" ]; then
   "$MESON" setup "$BUILD" --cross-file "$CROSS" ${1:+--wipe} \
-    -Ddefault_system=enabled -Dgfx_backend=gles -Dopenssl=disabled -Dangle=disabled \
+    -Ddefault_system=enabled -Dgfx_backend=gles -Dopenssl=disabled -Dangle=disabled -Dextra_shaders=disabled \
     -Duse_miniffi=false -Dbuildtype=release -Db_staticpic=true -Db_asneeded=false -Db_lundef=true
 fi
 ninja -C "$BUILD" ${NINJAFLAGS:-}

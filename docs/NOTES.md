@@ -366,3 +366,13 @@ Shacc loaded and patched, window + GLES context ("OpenGL ES 2.0 Piglet", GLSL ES
 unknown error": no $HOME, so PhysFS's user dir uses getpwuid() (no /etc/passwd). ps4.cpp now sets
 HOME=/data/mkxp-z and USER=ps4. Harmless: glGenerateTextureMipmap missing in Piglet; "[PIG] destroyed
 context while still current" at exit (now MakeCurrent(NULL) first).
+
+### mkxp-z run 3 (klog-mkxp.txt ~1807-1990): SIGSEGV inside Shacc compiling xBRZ
+PhysFS OK with HOME set. Then on the rgss thread: SIGSEGV (write to 0x10) at 0x806a3925 = inside
+libSceShaccVSH (text 0x800b4000-0x80934000), deep recursion in Shacc, called from
+Shader::init <- XbrzShader <- ShaderSet <- SharedState::initInstance; libkernel printed
+"[ScePthread/System] Internal Memory is running out" several times meanwhile. The libc heap isn't it
+(musl's PS4 crt already sets sceLibcHeapExtendedAlloc=1, sceLibcHeapSize=unlimited). xbrz.frag is
+13.9 KB (all other shaders <= 3 KB, mostly < 2 KB): Shacc runs out of memory on it. Built with
+-Dextra_shaders=disabled now (xBRZ is the only "extra" shader; also keeps the build GPLv2-only).
+Shader::init logs each program name on PS4 so any further Shacc failure is attributable.

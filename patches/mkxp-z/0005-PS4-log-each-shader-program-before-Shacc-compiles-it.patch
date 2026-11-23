@@ -1,0 +1,36 @@
+From a97490cb389a660b37bd106ec5fbbe1675d53a83 Mon Sep 17 00:00:00 2001
+From: igi4474 <igi4474@users.noreply.github.com>
+Date: Mon, 23 Nov 2026 16:48:09 +0100
+Subject: [PATCH 5/5] PS4: log each shader program before Shacc compiles it
+
+---
+ src/display/gl/shader.cpp | 6 ++++++
+ 1 file changed, 6 insertions(+)
+
+diff --git a/src/display/gl/shader.cpp b/src/display/gl/shader.cpp
+index 24126823..44042c23 100644
+--- a/src/display/gl/shader.cpp
++++ b/src/display/gl/shader.cpp
+@@ -25,6 +25,7 @@
+ #include "sharedstate.h"
+ #include "glstate.h"
+ #include "exception.h"
++#include "debugwriter.h"
+ 
+ #include <assert.h>
+ #include <string.h>
+@@ -171,6 +172,11 @@ void Shader::init(const unsigned char *vert, int vertSize,
+ 	                    "Attempted to call Shader::init() more than once");
+ 	}
+ 
++#ifdef __PS4__
++	/* Piglet's runtime compiler (Shacc) is the fragile part on PS4: log which program it is on */
++	Debug() << "Compiling shader" << programName << "(" << vertName << "+" << fragName << ")";
++#endif
++
+ 	GLint success;
+ 
+ 	/* Compile vertex shader */
+-- 
+2.43.0
+

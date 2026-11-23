@@ -1,7 +1,7 @@
 From 3303724bd9634125a11eb3aeed11b7595c39e743 Mon Sep 17 00:00:00 2001
 From: igi4474 <igi4474@users.noreply.github.com>
 Date: Mon, 23 Nov 2026 16:42:49 +0100
-Subject: [PATCH 3/4] PS4: log uncaught exceptions, filesystem probe at startup
+Subject: [PATCH 3/5] PS4: log uncaught exceptions, filesystem probe at startup
 
 ---
  src/ps4/ps4.cpp | 68 +++++++++++++++++++++++++++++++++++++++++++++++++

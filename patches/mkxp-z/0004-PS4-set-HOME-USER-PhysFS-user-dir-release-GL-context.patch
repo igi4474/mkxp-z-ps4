@@ -1,7 +1,7 @@
 From 5ac9e9952aa628245b927a01f5754f498e6ffcba Mon Sep 17 00:00:00 2001
 From: igi4474 <igi4474@users.noreply.github.com>
 Date: Mon, 23 Nov 2026 16:45:12 +0100
-Subject: [PATCH 4/4] PS4: set HOME/USER (PhysFS user dir), release GL context
+Subject: [PATCH 4/5] PS4: set HOME/USER (PhysFS user dir), release GL context
  before deleting it
 
 ---
