@@ -6,6 +6,8 @@ XP / VX / VX Ace games) to jailbroken PlayStation 4 consoles running GoldHEN.
 **Status: work in progress, VX Ace games run.** A very large VX Ace game (BigGame:
 316 script sections, ~70 MB of Ruby) is playable on a PS4 Pro (firmware 11.02, GoldHEN): title, maps,
 events, battles, sound, D-pad + analog stick, mostly 60 fps. XP and VX are untested.
+("BigGame" is the codename the notes use for that test game; `YOUR_PS4_IP` stands for your
+console's address on your network.)
 
 This repository holds no mkxp-z source and no binaries. It holds the build scripts, the patch series
 on top of upstream mkxp-z, PS4 compatibility shims, packaging files and detailed development notes.
