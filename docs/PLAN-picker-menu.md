@@ -1,6 +1,6 @@
 # Planned feature: game picker + in-game menu (user spec, 2026-11-23)
 
-**Status 2026-12-08 (session 6): v1 BUILT, not yet tested on hardware.** mkxp-z patches 0019 (dev
+**Status 2026-12-08 (session 6): v1 BUILT and CONFIRMED on hardware.** mkxp-z patches 0019 (dev
 flag) + 0020 (launcher, `PS4` Ruby module), package/picker/picker.rb, package/scripts/ps4_menu.rb.
 Differences from the spec below, and why:
 - Relaunch: no LoadExec args (the PS4 crt passes no usable argv). The picker writes

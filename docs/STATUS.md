@@ -21,7 +21,13 @@ Last update: 2026-11-23 ~22:40 (end of session 5). Read this section first; NOTE
   Package Desktop\ps4-builds\session6\mkxp-z-s6-privatefix.pkg (22:37): preload = private-mm-test.rb
   (TEMPORARY copy in package/scripts, "[pmm]" lines), postload visdiag kept. CONFIRMED ON HARDWARE 22:42: [pmm] 15/15 PASS
   on PS4, visdiag postload o.select -> method_missing, crafting works (user), no [fatal].
-- Session 6 later: DEV/CLEAN packages + game picker + in-game menu v1 BUILT (not yet on hardware):
+- Session 6 end (23:20): picker2 packages CONFIRMED ON HARDWARE by the user ("everything seems good"):
+  picker 960x540 fills 1080p, CJK title, relaunch both ways, touchpad menu, scaling, FPS counter.
+  klog ~/ps4/logs/klog-game-s6b.txt. Packages: Desktop\ps4-builds\session6\mkxp-z-s6-picker2-*.pkg.
+  Preview tool for RGSS UI (stubs record draw ops -> FreeType PNG) was in the session scratchpad only.
+  NEXT (agreed order): log file for players (plan section 5), error screen (section 4), then test one
+  XP (Essentials), one VX, a 2nd VX Ace game; upstream issue text waits for the user's review.
+- Session 6 later: DEV/CLEAN packages + game picker + in-game menu v1 BUILT:
   Desktop\ps4-builds\session6\mkxp-z-s6-picker-CLEAN.pkg (MKXZ00001, replaces mkxp-z) and
   ...-DEV.pkg (MKXZ00002 "mkxp-z dev", installs alongside). Same eboot; /app0/ps4-dev turns on the
   C++ probes (patch 0019). Launcher/PS4 module = patch 0020. See docs/PLAN-picker-menu.md status.
