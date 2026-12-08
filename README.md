@@ -16,12 +16,12 @@ on top of upstream mkxp-z, PS4 compatibility shims, packaging files and detailed
 
 | Path | Contents |
 |---|---|
-| `patches/mkxp-z/0001-0017` | Patch series on mkxp-z master @ `ae7e0c1d` (PS4 entry point, klog, Piglet GL workarounds, filesystem fixes, GC tuning, RubyVM bytecode cache, diagnostics) |
-| `patches/ruby-3.1-ps4-*.patch` | Ruby 3.1.3 patches (FiberError fix, backport of Ruby Bug #19880) |
+| `patches/mkxp-z/0001-0020` | Patch series on mkxp-z master @ `ae7e0c1d` (PS4 entry point, klog, Piglet GL workarounds, filesystem fixes, GC tuning, RubyVM bytecode cache, diagnostics behind a dev flag, launcher for the game picker, `PS4` Ruby module) |
+| `patches/ruby-3.1-ps4-*.patch` | Ruby 3.1.3 patches (FiberError fix, backport of Ruby Bug #19880, private builtin calls -> `method_missing`) |
 | `patches/physfs-ps4.patch` | PhysFS platform patch |
 | `compat/` | `libps4compat`: shims for musl/libkernel ABI mismatches (clock IDs, signals, sysconf, relative-path handling/cwd, `malloc_usable_size`, TLS dtors) |
 | `scripts/` | `build-deps.sh`, `build-compat.sh`, `build-ruby.sh`, `build-mkxp.sh`, `make-pkg.sh`, compiler wrappers (`ps4-cc`, `ps4-c++`) |
-| `package/` | `mkxp.json` shipped in the package + Ruby preload scripts (Win32API stub/emulation, error logging, temporary probes) |
+| `package/` | `mkxp.json` (clean) / `mkxp.dev.json` (dev), `scripts/` (Win32API stub/emulation, error logging, in-game menu), `picker/` (game picker), `dev-scripts/` (probes, dev package only) |
 | `tools/` | `rubytest` (embedded Ruby test app), `linktest`, `testgame` (tiny RGSS test game), `klog.sh`, `pack-pkg.sh`, `debug/` helpers |
 | `docs/` | `STATUS.md` (current state + open bugs), `NOTES.md` (full log of every fix), `PLAN-picker-menu.md` (next feature) |
 
@@ -50,9 +50,28 @@ Scripts assume sources in `~/ps4/src` and outputs in `~/ps4/out`; see `docs/STAT
 
 ## Running
 
-Install the package, copy a game folder (the one with `Game.ini`, unpacked `Data/`) to
-`/data/mkxp-z/game` over FTP, and launch. A bytecode cache is written to `/data/mkxp-z/cache/`
-(safe to delete). Logs go to GoldHEN klog.
+Install the package, copy each game folder (the one with `Game.ini`) to
+`/data/mkxp-z/games/<name>/` over FTP, and launch. (The older single `/data/mkxp-z/game/` is
+listed too.) RTPs, for games that need one, go to `/data/mkxp-z/rtp/<RTP name>/` (e.g. `RPGVXAce`,
+`RPGVX`, `Standard`). A bytecode cache is written to `/data/mkxp-z/cache/` (safe to delete). Logs
+go to GoldHEN klog.
+
+- **Game picker** (at app start): every XP / VX / VX Ace game, sorted by last played, with warnings
+  for empty/broken folders and missing RTPs. Cross: start, Circle: quit, Triangle: refresh.
+  Starting a game writes `/data/mkxp-z/launch.json` and restarts the app into it. If the restart
+  fails, close and reopen the app: the chosen game starts.
+- **In-game menu**: touchpad click. Resume, button layout (Cross or Circle confirms, per game),
+  screen (fit smooth/sharp, integer scale, stretch), music and sound volume, FPS counter, quit to
+  the game list, quit. Saved in `/data/mkxp-z/settings.ini` and `/data/mkxp-z/settings/<game>.ini`
+  (game folders are never written to).
+
+### Packages
+
+`FLAVOR=clean scripts/make-pkg.sh` (default) builds what players get. `FLAVOR=dev` builds
+"mkxp-z dev" (title ID `MKXZ00002`, installs next to the clean one): same eboot, plus
+`/app0/ps4-dev`, which turns on the C++ diagnostics (allocator self-checks, filesystem probe, GL
+buffer checks, shader/SE/per-script logs), and the probe scripts (`private-mm-test.rb`,
+`ps4_hitch.rb` with the GC-stress switch, `ps4_visdiag.rb`).
 
 ### Configuration (`mkxp.json`)
 
@@ -74,13 +93,12 @@ The Ruby side is `patches/ruby-3.1-ps4-0002-private-calls-to-method-missing.patc
 - BigGame crafting window: text garbled once on first open (fine after re-entering; not seen again).
 - One-off use-after-free in Ruby's method cache seen once entering a battle.
 - Full GCs take ~1.6 s with a very large heap (rare freezes); first boot after a new build ~70 s.
-- Temporary diagnostic scripts/patches are still in the package (`ps4_visdiag.rb`, `ps4_hitch.rb`,
-  patch 0014).
+- Picker: titles in Japanese/Chinese show the folder name (the bundled font has no CJK glyphs).
 
 ## Planned
 
-Game picker for `/data/mkxp-z/games/`, in-game overlay menu (touchpad), on-console log file,
-error screen instead of exiting. See `docs/PLAN-picker-menu.md`.
+On-console log file, error screen instead of exiting, CJK font for the picker, game icons, full
+button remapping. See `docs/PLAN-picker-menu.md`.
 
 ## Credits and license
 

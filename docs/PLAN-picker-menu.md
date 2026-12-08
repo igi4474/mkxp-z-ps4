@@ -1,5 +1,17 @@
 # Planned feature: game picker + in-game menu (user spec, 2026-11-23)
 
+**Status 2026-12-08 (session 6): v1 BUILT, not yet tested on hardware.** mkxp-z patches 0019 (dev
+flag) + 0020 (launcher, `PS4` Ruby module), package/picker/picker.rb, package/scripts/ps4_menu.rb.
+Differences from the spec below, and why:
+- Relaunch: no LoadExec args (the PS4 crt passes no usable argv). The picker writes
+  /data/mkxp-z/launch.json (config entries: gameFolder, rgssVersion, RTP) and LoadExecs
+  /app0/eboot.bin; ps4.cpp reads + deletes it at start. If LoadExec(self) fails, reopening the app
+  starts the game (fallback message shown).
+- Settings: /data/mkxp-z/settings.ini (global) + /data/mkxp-z/settings/<game folder>.ini (button
+  layout) instead of games/<game>/ps4.ini, so game folders are never written to.
+- Button mapping: two layouts (Cross or Circle confirms), not full remapping yet.
+- Not yet: icon.png, CJK titles (bundled font is Liberation Sans -> folder name shown), sections 4-5.
+
 Start AFTER the current hitch/controller fixes; keep it a separate patch series (don't mix).
 
 ## 1. Game picker (shown at app start)

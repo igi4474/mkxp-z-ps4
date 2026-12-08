@@ -1,0 +1,214 @@
+From b76759276a17f22303fd2ffa67e6508a904a2c58 Mon Sep 17 00:00:00 2001
+From: igi4474 <igi4474@users.noreply.github.com>
+Date: Tue, 8 Dec 2026 22:49:22 +0100
+Subject: [PATCH 20/20] PS4: launcher (picker / launch.json handoff, config
+ override, LoadExec relaunch) + Ruby PS4 module
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ binding/binding-mri.cpp | 69 +++++++++++++++++++++++++++++++++++++++++
+ src/config.cpp          | 11 +++++++
+ src/ps4/ps4.cpp         | 48 ++++++++++++++++++++++++++++
+ src/ps4/ps4.h           | 11 +++++++
+ 4 files changed, 139 insertions(+)
+
+diff --git a/binding/binding-mri.cpp b/binding/binding-mri.cpp
+index aebff4ed..4e9983fc 100644
+--- a/binding/binding-mri.cpp
++++ b/binding/binding-mri.cpp
+@@ -162,6 +162,65 @@ json5pp::value rb2json(VALUE v);
+ 
+ RB_METHOD(mkxpParseCSV);
+ 
++#ifdef __PS4__
++/* PS4 module: for the game picker and the in-game menu (package/scripts/ps4_menu.rb, picker.rb) */
++RB_METHOD(ps4IsDev) { RB_UNUSED_PARAM; return rb_bool_new(mkxpz_ps4_dev); }
++
++RB_METHOD(ps4Mode) {
++    RB_UNUSED_PARAM;
++    const char *m = mkxpz_ps4_mode == MKXPZ_PS4_MODE_PICKER ? "picker"
++                  : mkxpz_ps4_mode == MKXPZ_PS4_MODE_GAME ? "game" : "default";
++    return ID2SYM(rb_intern(m));
++}
++
++/* Restart the app (back to the picker, or into the game named in the launch file).
++ * Returns the error code if LoadExec failed. */
++RB_METHOD(ps4Relaunch) { RB_UNUSED_PARAM; return INT2NUM(mkxpz_ps4_relaunch()); }
++
++RB_METHOD(ps4Quit) { RB_UNUSED_PARAM; mkxpz_ps4_exit(0); return Qnil; }
++
++/* PS4.set_face_buttons(cross, circle, square, triangle): RGSS button for each face button
++ * (:A :B :C :X :Y :Z :L :R, or nil for none). Other bindings stay as they are. */
++RB_METHOD(ps4SetFaceButtons) {
++    RB_UNUSED_PARAM;
++    VALUE v[4];
++    rb_get_args(argc, argv, "oooo", &v[0], &v[1], &v[2], &v[3] RB_ARG_END);
++    static const SDL_GameControllerButton face[4] = {
++        SDL_CONTROLLER_BUTTON_A, SDL_CONTROLLER_BUTTON_B, SDL_CONTROLLER_BUTTON_X, SDL_CONTROLLER_BUTTON_Y};
++    static const struct { const char *n; Input::ButtonCode c; } codes[] = {
++        {"A", Input::A}, {"B", Input::B}, {"C", Input::C}, {"X", Input::X},
++        {"Y", Input::Y}, {"Z", Input::Z}, {"L", Input::L}, {"R", Input::R}};
++    Input::ButtonCode target[4];
++    for (int i = 0; i < 4; ++i) {
++        target[i] = Input::None;
++        if (NIL_P(v[i])) continue;
++        const char *n = rb_id2name(SYM2ID(rb_to_symbol(v[i])));
++        bool found = false;
++        for (auto &c : codes)
++            if (!strcmp(n, c.n)) { target[i] = c.c; found = true; }
++        if (!found) rb_raise(rb_eArgError, "PS4.set_face_buttons: unknown button %s", n);
++    }
++    BDescVec binds = loadBindings(shState->rtData().config);
++    BDescVec out;
++    for (const BindingDesc &d : binds) {
++        bool isFace = false;
++        if (d.src.type == CButton)
++            for (auto f : face) if (d.src.d.cb == f) isFace = true;
++        if (!isFace) out.push_back(d);
++    }
++    for (int i = 0; i < 4; ++i) {
++        if (target[i] == Input::None) continue;
++        BindingDesc d;
++        d.src.type = CButton;
++        d.src.d.cb = face[i];
++        d.target = target[i];
++        out.push_back(d);
++    }
++    shState->rtData().bindingUpdateMsg.post(out);
++    return Qnil;
++}
++#endif
++
+ static void mriBindingInit() {
+     tableBindingInit();
+     etcBindingInit();
+@@ -222,6 +281,16 @@ static void mriBindingInit() {
+         assert(!"unreachable");
+     
+     VALUE mod = rb_define_module("System");
++#ifdef __PS4__
++    {
++        VALUE ps4 = rb_define_module("PS4");
++        _rb_define_module_function(ps4, "dev?", ps4IsDev);
++        _rb_define_module_function(ps4, "mode", ps4Mode);
++        _rb_define_module_function(ps4, "relaunch", ps4Relaunch);
++        _rb_define_module_function(ps4, "quit", ps4Quit);
++        _rb_define_module_function(ps4, "set_face_buttons", ps4SetFaceButtons);
++    }
++#endif
+     _rb_define_module_function(mod, "delta", mkxpDelta);
+     _rb_define_module_function(mod, "uptime", mkxpDelta);
+     _rb_define_module_function(mod, "data_directory", mkxpDataDirectory);
+diff --git a/src/config.cpp b/src/config.cpp
+index 3b5664f9..477f4f7a 100644
+--- a/src/config.cpp
++++ b/src/config.cpp
+@@ -234,6 +234,17 @@ try { exp } catch (...) {}
+     
+     json::value baseConf = readConfFile(CONF_FILE);
+     copyObject(optsJ, baseConf);
++#ifdef __PS4__
++    /* game picker / chosen game (see ps4/ps4.h) */
++    if (const char *ov = mkxpz_ps4_conf_override()) {
++        try {
++            json::value ovConf = json::parse5(std::string(ov));
++            copyObject(optsJ, ovConf, "PS4 launch .");
++        } catch (...) {
++            Debug() << "PS4: invalid launch config:" << ov;
++        }
++    }
++#endif
+     copyObject(opts["bindingNames"], baseConf.as_object()["bindingNames"], "bindingNames .");
+     
+ #define SET_OPT_CUSTOMKEY(var, key, type) GUARD(var = opts[#key].as_##type();)
+diff --git a/src/ps4/ps4.cpp b/src/ps4/ps4.cpp
+index 4f8af5bd..3ac25914 100644
+--- a/src/ps4/ps4.cpp
++++ b/src/ps4/ps4.cpp
+@@ -36,6 +36,52 @@
+ #include <orbis/SystemService.h>
+ 
+ int mkxpz_ps4_dev = 0;
++int mkxpz_ps4_mode = MKXPZ_PS4_MODE_DEFAULT;
++static std::string g_confOverride;
++
++extern "C" const char *mkxpz_ps4_conf_override(void) {
++    return g_confOverride.empty() ? nullptr : g_confOverride.c_str();
++}
++
++extern "C" int mkxpz_ps4_relaunch(void) {
++    mkxpz_ps4_log("relaunch: LoadExec(/app0/eboot.bin)");
++    fflush(stdout);
++    fflush(stderr);
++    usleep(200 * 1000); /* let the stdout/stderr pump reach klog */
++    int rc = sceSystemServiceLoadExec("/app0/eboot.bin", nullptr);
++    mkxpz_ps4_logf("relaunch: LoadExec returned 0x%x", rc);
++    return rc;
++}
++
++/* What to run: a game chosen in the picker (launch file, consumed), else the picker if bundled. */
++static void chooseLaunch() {
++    FILE *f = fopen(MKXPZ_PS4_LAUNCH_FILE, "rb");
++    if (f) {
++        char buf[8192];
++        size_t n = fread(buf, 1, sizeof(buf) - 1, f);
++        fclose(f);
++        buf[n] = 0;
++        if (remove(MKXPZ_PS4_LAUNCH_FILE) != 0)
++            mkxpz_ps4_logf("launch: can't remove %s (errno %d)", MKXPZ_PS4_LAUNCH_FILE, errno);
++        if (n > 0) {
++            g_confOverride = buf;
++            mkxpz_ps4_mode = MKXPZ_PS4_MODE_GAME;
++            mkxpz_ps4_logf("launch: game %s", buf);
++            return;
++        }
++    }
++    struct stat st;
++    if (stat(MKXPZ_PS4_PICKER_SCRIPT, &st) == 0) {
++        g_confOverride = "{\"customScript\": \"" MKXPZ_PS4_PICKER_SCRIPT "\", \"gameFolder\": \"/app0/picker\", "
++                         "\"rgssVersion\": 3, \"defScreenW\": 960, \"defScreenH\": 540, "
++                         "\"preloadScript\": [], \"postloadScript\": [], \"windowTitle\": \"mkxp-z\", "
++                         "\"dataPathApp\": \"picker\"}";
++        mkxpz_ps4_mode = MKXPZ_PS4_MODE_PICKER;
++        mkxpz_ps4_log("launch: game picker");
++    } else {
++        mkxpz_ps4_log("launch: no picker bundled, using mkxp.json gameFolder");
++    }
++}
+ 
+ /* main.cpp's main(), renamed (see the #define there) */
+ int mkxpz_main(int argc, char *argv[]);
+@@ -249,6 +295,8 @@ int main(int, char **) {
+     setenv("RUBY_GC_OLDMALLOC_LIMIT", "134217728", 0);
+     setenv("RUBY_GC_OLDMALLOC_LIMIT_MAX", "536870912", 0);
+ 
++    chooseLaunch();
++
+     /* The PS4 crt passes no usable argv; mkxp-z reads argv[0] and argv[1..] */
+     static char arg0[] = "/app0/eboot.bin";
+     static char *argv[] = {arg0, nullptr};
+diff --git a/src/ps4/ps4.h b/src/ps4/ps4.h
+index 35fbd546..d547abc5 100644
+--- a/src/ps4/ps4.h
++++ b/src/ps4/ps4.h
+@@ -29,6 +29,17 @@ void mkxpz_ps4_logf(const char *fmt, ...) __attribute__((format(printf, 1, 2)));
+ /* On-screen system notification (also logged). */
+ void mkxpz_ps4_notify(const char *msg);
+ 
++/* Launcher (game picker): at start, /data/mkxp-z/launch.json (written by the picker, deleted when
++ * read) holds JSON config entries for the game to run (gameFolder, RTP, ...). Without it the app
++ * starts the bundled picker (/app0/picker/picker.rb). Config::read() merges this over mkxp.json. */
++#define MKXPZ_PS4_LAUNCH_FILE MKXPZ_PS4_DATA_DIR "/launch.json"
++#define MKXPZ_PS4_PICKER_SCRIPT "/app0/picker/picker.rb"
++enum { MKXPZ_PS4_MODE_DEFAULT = 0, MKXPZ_PS4_MODE_PICKER = 1, MKXPZ_PS4_MODE_GAME = 2 };
++extern int mkxpz_ps4_mode;
++const char *mkxpz_ps4_conf_override(void); /* JSON object text, or NULL */
++/* Restarts the app (LoadExec of our own eboot). Returns only on failure, with the error code. */
++int mkxpz_ps4_relaunch(void);
++
+ /* 1 in the dev package (/app0/ps4-dev exists): diagnostics/probes on. Set before mkxp-z starts. */
+ extern int mkxpz_ps4_dev;
+ 
+-- 
+2.43.0
+

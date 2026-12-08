@@ -1,5 +1,7 @@
 // mkxp-z PS4: base configuration, shipped in the package (/app0/mkxp.json).
-// Put the game (folder with Game.ini) into /data/mkxp-z/game over FTP.
+// Games: /data/mkxp-z/games/<name>/ (folder with Game.ini), chosen in the game picker at start
+// (package/picker); the older single /data/mkxp-z/game/ is listed too. gameFolder below is only
+// used when no picker is bundled.
 // A game's own mkxp.json in /data/mkxp-z/<Game Title>/ can override these.
 {
     "gameFolder": "/data/mkxp-z/game",
@@ -14,9 +16,10 @@
     // no keyboard on the console: F1 (settings) and F12 (reset) can't be pressed anyway
     "enableReset": false,
 
-    // no native DLLs on PS4: stub Win32API, emulate the common calls (see package/scripts)
-    "preloadScript": ["/app0/scripts/private-mm-test.rb", "/app0/scripts/ps4_hitch.rb", "/app0/scripts/ps4_win32api.rb", "/app0/scripts/win32_wrap.rb"],
+    // no native DLLs on PS4: stub Win32API, emulate the common calls (see package/scripts).
+    // ps4_menu.rb: in-game menu (touchpad click).
+    "preloadScript": ["/app0/scripts/ps4_win32api.rb", "/app0/scripts/win32_wrap.rb", "/app0/scripts/ps4_menu.rb"],
 
     // after the game's scripts: log fatal errors that games show via Win32 message boxes
-    "postloadScript": ["/app0/scripts/ps4_errlog.rb", "/app0/scripts/ps4_visdiag.rb"]
+    "postloadScript": ["/app0/scripts/ps4_errlog.rb"]
 }

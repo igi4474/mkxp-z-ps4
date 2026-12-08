@@ -1,0 +1,132 @@
+From b9d811218b67dc33b09a32c7d045168e0d74e853 Mon Sep 17 00:00:00 2001
+From: igi4474 <igi4474@users.noreply.github.com>
+Date: Tue, 8 Dec 2026 22:48:15 +0100
+Subject: [PATCH 19/20] PS4: dev flag (/app0/ps4-dev) gates diagnostics:
+ allocator self-checks, fs probe, GL buffer checks, shader/SE/script logs
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ binding/binding-mri.cpp    |  3 ++-
+ src/audio/soundemitter.cpp |  4 ++--
+ src/display/gl/gl-fun.cpp  |  3 ++-
+ src/display/gl/shader.cpp  |  2 +-
+ src/ps4/ps4.cpp            | 10 +++++++---
+ src/ps4/ps4.h              |  3 +++
+ 6 files changed, 17 insertions(+), 8 deletions(-)
+
+diff --git a/binding/binding-mri.cpp b/binding/binding-mri.cpp
+index b0ceebd3..aebff4ed 100644
+--- a/binding/binding-mri.cpp
++++ b/binding/binding-mri.cpp
+@@ -1276,7 +1276,8 @@ static void runRMXPScripts(BacktraceData &btData) {
+             /* PS4: progress log, to see where a game stalls while loading */
+             Uint32 scriptStart = SDL_GetTicks();
+             size_t gcStart = rb_gc_count();
+-            Debug() << "script" << buf << "(" << (long)RSTRING_LEN(scriptDecoded) << "bytes) at" << scriptStart << "ms";
++            if (mkxpz_ps4_dev)
++                Debug() << "script" << buf << "(" << (long)RSTRING_LEN(scriptDecoded) << "bytes) at" << scriptStart << "ms";
+ #endif
+ #ifdef __PS4__
+             if (!iseqCacheOn) {
+diff --git a/src/audio/soundemitter.cpp b/src/audio/soundemitter.cpp
+index 21addc1e..1e361716 100644
+--- a/src/audio/soundemitter.cpp
++++ b/src/audio/soundemitter.cpp
+@@ -234,7 +234,7 @@ struct SoundOpenHandler : FileSystem::OpenHandler
+ 							   buffer->bytes, sample->actual.rate);
+ #ifdef __PS4__
+ 		tUpload = ms(t2, SDL_GetPerformanceCounter());
+-		if (tNew + tDecode + tUpload >= 15)
++		if (mkxpz_ps4_dev && tNew + tDecode + tUpload >= 15)
+ 			Debug() << "SE load: ext" << (ext ? ext : "-") << sampleCount << "frames"
+ 			        << (int)sample->actual.channels << "ch" << (int)sample->actual.rate << "Hz,"
+ 			        << "new" << tNew << "ms, decode" << tDecode << "ms, upload" << tUpload << "ms";
+@@ -270,7 +270,7 @@ SoundBuffer *SoundEmitter::allocateBuffer(const std::string &filename)
+ 		buffer = handler.buffer;
+ #ifdef __PS4__
+ 		double total = (SDL_GetPerformanceCounter() - tA) * 1000.0 / SDL_GetPerformanceFrequency();
+-		if (total >= 15)
++		if (mkxpz_ps4_dev && total >= 15)
+ 			Debug() << "SE load:" << filename << "total" << total << "ms (lookup+open"
+ 			        << (total - handler.tNew - handler.tDecode - handler.tUpload) << "ms)";
+ #endif
+diff --git a/src/display/gl/gl-fun.cpp b/src/display/gl/gl-fun.cpp
+index e72ee43b..9fca73c5 100644
+--- a/src/display/gl/gl-fun.cpp
++++ b/src/display/gl/gl-fun.cpp
+@@ -267,6 +267,7 @@ void initGLFunctions()
+         gl.npot_repeat = true;
+ 
+ #ifdef __PS4__
+-    ps4InstallBufferChecks();
++    if (mkxpz_ps4_dev)
++        ps4InstallBufferChecks();
+ #endif
+ }
+diff --git a/src/display/gl/shader.cpp b/src/display/gl/shader.cpp
+index 44042c23..44171ba9 100644
+--- a/src/display/gl/shader.cpp
++++ b/src/display/gl/shader.cpp
+@@ -174,7 +174,7 @@ void Shader::init(const unsigned char *vert, int vertSize,
+ 
+ #ifdef __PS4__
+ 	/* Piglet's runtime compiler (Shacc) is the fragile part on PS4: log which program it is on */
+-	Debug() << "Compiling shader" << programName << "(" << vertName << "+" << fragName << ")";
++	if (mkxpz_ps4_dev) Debug() << "Compiling shader" << programName << "(" << vertName << "+" << fragName << ")";
+ #endif
+ 
+ 	GLint success;
+diff --git a/src/ps4/ps4.cpp b/src/ps4/ps4.cpp
+index 0423741f..4f8af5bd 100644
+--- a/src/ps4/ps4.cpp
++++ b/src/ps4/ps4.cpp
+@@ -35,6 +35,8 @@
+ #include <orbis/Sysmodule.h>
+ #include <orbis/SystemService.h>
+ 
++int mkxpz_ps4_dev = 0;
++
+ /* main.cpp's main(), renamed (see the #define there) */
+ int mkxpz_main(int argc, char *argv[]);
+ 
+@@ -187,10 +189,11 @@ int main(int, char **) {
+     /* LoadExec("EXIT") lives in libSceSystemService, which isn't loaded until SDL's video init;
+      * load it first so every exit path works. */
+     int rc = sceSysmoduleLoadModuleInternal(ORBIS_SYSMODULE_INTERNAL_SYSTEM_SERVICE);
+-    mkxpz_ps4_logf("mkxp-z PS4 starting (SystemService module: 0x%x)", rc);
++    mkxpz_ps4_dev = fileExists("/app0/ps4-dev") ? 1 : 0;
++    mkxpz_ps4_logf("mkxp-z PS4 starting (SystemService module: 0x%x)%s", rc, mkxpz_ps4_dev ? " [dev build]" : "");
+ 
+     /* Allocator self-check: malloc_usable_size must come from ps4compat (Sony mspace), not musl */
+-    {
++    if (mkxpz_ps4_dev) {
+         static const size_t sizes[] = {1, 100, 4000, 1 << 20};
+         for (size_t n : sizes) {
+             void *p = malloc(n);
+@@ -217,7 +220,8 @@ int main(int, char **) {
+     }
+     captureStdio();
+     std::set_terminate(terminateHandler);
+-    probeFilesystem();
++    if (mkxpz_ps4_dev)
++        probeFilesystem();
+ 
+     /* mkxp-z compiles its GLSL shaders at run time: that needs the devkit Piglet + shader
+      * compiler modules (user-supplied, not redistributable). */
+diff --git a/src/ps4/ps4.h b/src/ps4/ps4.h
+index 2751c041..35fbd546 100644
+--- a/src/ps4/ps4.h
++++ b/src/ps4/ps4.h
+@@ -29,6 +29,9 @@ void mkxpz_ps4_logf(const char *fmt, ...) __attribute__((format(printf, 1, 2)));
+ /* On-screen system notification (also logged). */
+ void mkxpz_ps4_notify(const char *msg);
+ 
++/* 1 in the dev package (/app0/ps4-dev exists): diagnostics/probes on. Set before mkxp-z starts. */
++extern int mkxpz_ps4_dev;
++
+ /* Leaves the app the way the PS4 expects (sceSystemServiceLoadExec "EXIT"); never returns.
+  * The plain exit syscall makes libkernel kill the process with SIGSYS. */
+ __attribute__((noreturn)) void mkxpz_ps4_exit(int status);
+-- 
+2.43.0
+
