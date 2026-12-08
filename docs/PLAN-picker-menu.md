@@ -10,7 +10,11 @@ Differences from the spec below, and why:
 - Settings: /data/mkxp-z/settings.ini (global) + /data/mkxp-z/settings/<game folder>.ini (button
   layout) instead of games/<game>/ps4.ini, so game folders are never written to.
 - Button mapping: two layouts (Cross or Circle confirms), not full remapping yet.
-- Not yet: icon.png, CJK titles (bundled font is Liberation Sans -> folder name shown), sections 4-5.
+- Not yet: icon.png, sections 4-5. CJK titles: picker/Fonts/wqymicrohei.ttf (copied by make-pkg.sh).
+- HW run 1 (23:00): relaunch both ways WORKS, touchpad menu works, scaling works. Fixed after it:
+  picker was drawn 960x540 on a 544x416 screen (defScreenW only sizes the window -> resize_screen),
+  translucent fill_rect punched holes (fill_rect replaces pixels -> separate sprites), FPS counter
+  too small and over the game's top-right text (bigger, corner selectable, default top-left).
 
 Start AFTER the current hitch/controller fixes; keep it a separate patch series (don't mix).
 

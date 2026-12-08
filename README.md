@@ -61,8 +61,8 @@ go to GoldHEN klog.
   Starting a game writes `/data/mkxp-z/launch.json` and restarts the app into it. If the restart
   fails, close and reopen the app: the chosen game starts.
 - **In-game menu**: touchpad click. Resume, button layout (Cross or Circle confirms, per game),
-  screen (fit smooth/sharp, integer scale, stretch), music and sound volume, FPS counter, quit to
-  the game list, quit. Saved in `/data/mkxp-z/settings.ini` and `/data/mkxp-z/settings/<game>.ini`
+  screen (fit smooth/sharp, integer scale, stretch), music and sound volume, FPS counter (off or a
+  corner of your choice), quit to the game list, quit. Saved in `/data/mkxp-z/settings.ini` and `/data/mkxp-z/settings/<game>.ini`
   (game folders are never written to).
 
 ### Packages
@@ -93,7 +93,6 @@ The Ruby side is `patches/ruby-3.1-ps4-0002-private-calls-to-method-missing.patc
 - BigGame crafting window: text garbled once on first open (fine after re-entering; not seen again).
 - One-off use-after-free in Ruby's method cache seen once entering a battle.
 - Full GCs take ~1.6 s with a very large heap (rare freezes); first boot after a new build ~70 s.
-- Picker: titles in Japanese/Chinese show the folder name (the bundled font has no CJK glyphs).
 
 ## Planned
 
@@ -104,6 +103,8 @@ button remapping. See `docs/PLAN-picker-menu.md`.
 
 - [mkxp-z](https://github.com/mkxp-z/mkxp-z) (GPL-2.0-or-later); `package/scripts/win32_wrap.rb`
   is a modified copy from mkxp-z. The patches in `patches/mkxp-z/` are derivative works of mkxp-z.
+- The picker bundles mkxp-z's WenQuanYi Micro Hei font (Apache-2.0 / GPL-3.0 with font exception)
+  for CJK game titles.
 - Toolchain: OpenOrbis, PacBrew, and the easyrpg-ps4 build scripts. LISA-Vita (Pinol0) as a
   console-port reference.
 - No Sony SDK files, firmware modules or game data are part of this repository.

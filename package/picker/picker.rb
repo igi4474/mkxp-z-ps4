@@ -72,10 +72,6 @@ module PickerScan
     System.puts("[picker] can't write history: #{e.class}: #{e.message}") if defined?(System)
   end
 
-  def self.renderable?(s) # the bundled font has Latin/Greek/Cyrillic, no CJK
-    s =~ /\A[ -ɏͰ-ӿ‐-‧]*\z/ ? true : false
-  end
-
   def self.inspect_game(path, hist)
     folder = File.basename(path)
     g = Game.new(path, folder, nil, folder, nil, 0, [], nil, nil, hist[path])
@@ -88,7 +84,7 @@ module PickerScan
     ini = ini_name ? (read_ini(File.join(path, ini_name)) rescue {}) : {}
     sec = ini['game'] || {}
     g.title = sec['title'] unless sec['title'].to_s.empty?
-    g.name = g.title if g.title && renderable?(g.title)
+    g.name = g.title if g.title
 
     data = find_ci(path, 'data')
     ENGINES.each do |name, rgss, archive, scripts|
@@ -112,8 +108,7 @@ module PickerScan
       if File.directory?(dir) then g.rtps << dir else missing << n end
     end
     unless missing.empty?
-      g.warning = "Uses RTP #{missing.join(', ')}, not found in #{RTP_DIR}/#{missing.first} " \
-                  '(fine if the game includes all its graphics/sounds)'
+      g.warning = "RTP #{missing.join(', ')} not in #{RTP_DIR}/ (only needed if the game lacks its own files)"
     end
     g
   end
@@ -149,28 +144,52 @@ end
 
 # ------------------------------------------------------------------------------------- UI
 module Picker
-  W = 960
+  W = 960   # half of 1080p: scales 2x exactly
   H = 540
-  ROW_H = 62
-  LIST_Y = 92
-  VISIBLE = 6
+  LIST_X = 48
+  LIST_Y = 104
+  ROW_H = 66
+  ROW_GAP = 8
+  VISIBLE = 5
+  FONTS = ['WenQuanYi Micro Hei', 'Liberation Sans'] # picker/Fonts/wqymicrohei.ttf has CJK
 
-  C_BG1   = Color.new(18, 22, 34)
-  C_BG2   = Color.new(34, 40, 62)
-  C_SEL   = Color.new(70, 110, 200, 200)
-  C_TEXT  = Color.new(240, 240, 245)
-  C_DIM   = Color.new(160, 165, 180)
-  C_WARN  = Color.new(255, 196, 90)
-  C_BAD   = Color.new(255, 110, 110)
+  C_BG_TOP  = Color.new(14, 18, 32)
+  C_BG_BOT  = Color.new(38, 30, 70)
+  C_CARD    = Color.new(255, 255, 255, 18)
+  C_CARD_HI = Color.new(255, 255, 255, 46)
+  C_LINE    = Color.new(255, 255, 255, 40)
+  C_TEXT    = Color.new(244, 244, 250)
+  C_DIM     = Color.new(165, 170, 192)
+  C_WARN    = Color.new(255, 196, 90)
+  C_BAD     = Color.new(255, 112, 112)
+  C_ACCENT  = Color.new(120, 160, 255)
+  C_SHADOW  = Color.new(0, 0, 0, 110)
+  ENGINE_COLORS = { 'XP' => Color.new(230, 140, 60), 'VX' => Color.new(80, 180, 110),
+                    'VX Ace' => Color.new(90, 140, 240) }
+  # DualShock face-button colours
+  C_CROSS = Color.new(120, 150, 255); C_CIRCLE = Color.new(255, 100, 110)
+  C_TRI   = Color.new(80, 210, 160)
 
   def self.run
+    Graphics.resize_screen(W, H)
     Graphics.frame_rate = 60
+    Font.default_name = FONTS
+    Font.default_outline = false rescue nil
+    Font.default_shadow = false rescue nil
+    # fill_rect REPLACES pixels (no blending), so each translucent layer is its own sprite
     @bg = Sprite.new
     @bg.bitmap = Bitmap.new(W, H)
-    @bg.bitmap.gradient_fill_rect(0, 0, W, H, C_BG1, C_BG2, true)
+    @bg.bitmap.gradient_fill_rect(0, 0, W, H, C_BG_TOP, C_BG_BOT, true)
+    @deco = Sprite.new
+    @deco.bitmap = Bitmap.new(W, H)
+    @deco.z = 5
+    draw_decoration(@deco.bitmap)
     @fg = Sprite.new
     @fg.bitmap = Bitmap.new(W, H)
     @fg.z = 10
+    @dlg = Sprite.new
+    @dlg.bitmap = Bitmap.new(W, H)
+    @dlg.z = 20
     @sel = 0
     @top = 0
     @mode = :list
@@ -227,14 +246,14 @@ module Picker
 
   def self.ask_quit
     @mode = :quit
-    @msg = ['Quit mkxp-z?', 'Cross: quit     Circle: back']
+    @msg = { title: 'Quit mkxp-z?', lines: [], buttons: [[:cross, 'Quit'], [:circle, 'Back']] }
     draw
   end
 
   def self.start(g)
     if g.problem
       @mode = :message
-      @msg = ["Can't start #{g.name}", g.problem, 'Press Cross']
+      @msg = { title: "Can't start #{g.name}", lines: [[g.problem, C_BAD]], buttons: [[:cross, 'OK']] }
       draw
       return
     end
@@ -243,25 +262,104 @@ module Picker
       PickerScan.write_launch(g)
     rescue StandardError => e
       @mode = :message
-      @msg = ["Can't write #{PickerScan::LAUNCH}", "#{e.class}: #{e.message}", 'Press Cross']
+      @msg = { title: "Can't write #{PickerScan::LAUNCH}", lines: [["#{e.class}: #{e.message}", C_BAD]],
+               buttons: [[:cross, 'OK']] }
       draw
       return
     end
     @mode = :starting
-    @msg = ["Starting #{g.name} ...", '']
+    @msg = { title: 'Starting', lines: [[g.name, C_TEXT], ["#{g.engine}  -  loading can take a minute", C_DIM]],
+             buttons: [] }
     draw
     3.times { Graphics.update }
     rc = PS4.relaunch # returns only if the restart failed
     @mode = :stuck
-    @msg = ["Couldn't restart automatically (error 0x#{(rc & 0xffffffff).to_s(16)}).",
-            "Close mkxp-z and open it again: #{g.name} will start.", 'Cross: close mkxp-z']
+    @msg = { title: "Couldn't restart automatically",
+             lines: [["Error 0x#{(rc & 0xffffffff).to_s(16)}", C_DIM],
+                     ["Close mkxp-z and open it again: #{g.name} will start.", C_TEXT]],
+             buttons: [[:cross, 'Close mkxp-z']] }
     draw
   end
 
-  def self.text(b, x, y, w, h, s, color, size, align = 0)
+  # ---------------------------------------------------------------- drawing helpers
+  def self.text(b, x, y, w, h, s, color, size, align = 0, bold = false)
     b.font.size = size
+    b.font.bold = bold
     b.font.color = color
     b.draw_text(x, y, w, h, s.to_s, align)
+  end
+
+  def self.round_rect(b, x, y, w, h, color, r = 8)
+    b.fill_rect(x + r, y, w - 2 * r, h, color)
+    b.fill_rect(x, y + r, r, h - 2 * r, color)
+    b.fill_rect(x + w - r, y + r, r, h - 2 * r, color)
+    r.times do |i| # rounded corners, one row of each at a time
+      dy = r - i - 0.5
+      dx = (r - Math.sqrt([r * r - dy * dy, 0].max)).round
+      b.fill_rect(x + dx, y + i, r - dx, 1, color)
+      b.fill_rect(x + w - r, y + i, r - dx, 1, color)
+      b.fill_rect(x + dx, y + h - 1 - i, r - dx, 1, color)
+      b.fill_rect(x + w - r, y + h - 1 - i, r - dx, 1, color)
+    end
+  end
+
+  # filled circle (or ring, with hole > 0), one fill_rect per row span
+  def self.disc(b, cx, cy, rad, color, hole = 0)
+    (-rad..rad).each do |dy|
+      outer = Math.sqrt(rad * rad - dy * dy).round
+      inner = dy.abs < hole ? Math.sqrt(hole * hole - dy * dy).round : -1
+      if inner < 0
+        b.fill_rect(cx - outer, cy + dy, outer * 2 + 1, 1, color)
+      else
+        b.fill_rect(cx - outer, cy + dy, outer - inner, 1, color)
+        b.fill_rect(cx + inner + 1, cy + dy, outer - inner, 1, color)
+      end
+    end
+  end
+
+  # DualShock glyphs, ~20 px
+  def self.glyph(b, kind, cx, cy)
+    case kind
+    when :cross
+      (-6..6).each do |i|
+        b.fill_rect(cx + i - 1, cy + i - 1, 3, 3, C_CROSS)
+        b.fill_rect(cx + i - 1, cy - i - 1, 3, 3, C_CROSS)
+      end
+    when :circle then disc(b, cx, cy, 8, C_CIRCLE, 5)
+    when :triangle
+      (0..12).each do |i|
+        half = (i * 0.55).round
+        if i >= 11 then b.fill_rect(cx - half, cy - 6 + i, half * 2 + 1, 1, C_TRI)
+        else
+          b.fill_rect(cx - half - 1, cy - 6 + i, 3, 1, C_TRI)
+          b.fill_rect(cx + half - 1, cy - 6 + i, 3, 1, C_TRI)
+        end
+      end
+    when :dpad
+      b.fill_rect(cx - 3, cy - 9, 7, 19, C_DIM)
+      b.fill_rect(cx - 9, cy - 3, 19, 7, C_DIM)
+    end
+  end
+
+  # [[kind, label], ...] centered at y
+  def self.hints(b, list, y)
+    b.font.size = 19
+    widths = list.map { |_, l| 26 + b.text_size(l).width + 28 }
+    x = (W - widths.sum + 28) / 2
+    list.each_with_index do |(kind, label), i|
+      glyph(b, kind, x + 10, y + 12)
+      text(b, x + 26, y, widths[i], 24, label, C_DIM, 19)
+      x += widths[i]
+    end
+  end
+
+  def self.draw_decoration(b)
+    # soft radial glows: concentric discs, each smaller one a bit more opaque
+    [[790, 70, 260, [120, 130, 255]], [120, 500, 300, [255, 110, 190]]].each do |cx, cy, r, (cr, cg, cb)|
+      16.times { |k| disc(b, cx, cy, r - k * r / 16, Color.new(cr, cg, cb, 2 + k)) }
+    end
+    b.fill_rect(0, 86, W, 1, C_LINE)
+    b.fill_rect(0, H - 54, W, 1, C_LINE)
   end
 
   def self.fmt_time(t)
@@ -271,54 +369,91 @@ module Picker
   def self.draw
     b = @fg.bitmap
     b.clear
-    text(b, 40, 22, 600, 40, 'mkxp-z', C_TEXT, 34)
+    # header
+    text(b, LIST_X, 20, 300, 48, 'mkxp-z', C_TEXT, 40, 0, true)
+    text(b, LIST_X + 150, 36, 300, 28, 'for PS4', C_ACCENT, 20)
     n = @games.count { |g| !g.problem }
-    text(b, 0, 28, W - 40, 32, "#{n} game#{n == 1 ? '' : 's'}", C_DIM, 20, 2)
-    b.fill_rect(40, 72, W - 80, 2, C_DIM)
+    text(b, 0, 34, W - LIST_X, 28, "#{n} game#{n == 1 ? '' : 's'}", C_DIM, 20, 2)
 
     if @games.empty?
-      ['No games found.', '',
-       'Copy each game folder (the one with Game.ini) to',
-       "#{PickerScan::GAMES}/<game name>/   over FTP.",
-       '', 'RTPs (if a game needs one) go to', "#{PickerScan::RTP_DIR}/<RTP name>/  e.g. RPGVXAce"].each_with_index do |l, i|
-        text(b, 60, 110 + i * 34, W - 120, 32, l, i == 0 ? C_TEXT : C_DIM, 22)
+      round_rect(b, LIST_X, LIST_Y + 10, W - 2 * LIST_X, 300, C_CARD, 12)
+      text(b, LIST_X + 30, LIST_Y + 34, 600, 36, 'No games yet', C_TEXT, 28, 0, true)
+      ['Copy each game folder (the one with Game.ini) over FTP to',
+       "      #{PickerScan::GAMES}/<game name>/",
+       'Games that need an RTP: put it in',
+       "      #{PickerScan::RTP_DIR}/<RTP name>/   (e.g. RPGVXAce)",
+       'Then press Triangle to refresh.'].each_with_index do |l, i|
+        text(b, LIST_X + 30, LIST_Y + 86 + i * 40, W - 2 * LIST_X - 60, 32, l, i.odd? ? C_TEXT : C_DIM, 21)
       end
     else
       @top = @sel if @sel < @top
       @top = @sel - VISIBLE + 1 if @sel >= @top + VISIBLE
+      cw = W - 2 * LIST_X - 16
       @games[@top, VISIBLE].each_with_index do |g, i|
         idx = @top + i
-        y = LIST_Y + i * ROW_H
-        b.fill_rect(40, y, W - 80, ROW_H - 6, C_SEL) if idx == @sel
-        text(b, 56, y + 2, W - 260, 32, g.name, g.problem ? C_DIM : C_TEXT, 26)
-        text(b, 0, y + 2, W - 56, 32, g.engine || '?', C_DIM, 20, 2)
+        y = LIST_Y + i * (ROW_H + ROW_GAP)
+        sel = idx == @sel
+        ec = ENGINE_COLORS[g.engine] || C_DIM
+        round_rect(b, LIST_X + 3, y + 4, cw, ROW_H, C_SHADOW, 10) if sel
+        round_rect(b, LIST_X, y, cw, ROW_H, sel ? C_CARD_HI : C_CARD, 10)
+        round_rect(b, LIST_X, y, 6, ROW_H, sel ? ec : Color.new(ec.red, ec.green, ec.blue, 90), 3)
+        title_c = g.problem ? C_DIM : C_TEXT
+        text(b, LIST_X + 24, y + 6, cw - 190, 32, g.name, title_c, 25, 0, sel)
+        if g.engine
+          b.font.size = 16
+          bw = b.text_size(g.engine).width + 22
+          round_rect(b, LIST_X + cw - bw - 16, y + 12, bw, 24, Color.new(ec.red, ec.green, ec.blue, 200), 12)
+          text(b, LIST_X + cw - bw - 16, y + 12, bw, 24, g.engine, Color.new(255, 255, 255), 16, 1, true)
+        end
         info = if g.problem then [g.problem, C_BAD]
                elsif g.warning then [g.warning, C_WARN]
-               else [(g.last ? "Last played #{fmt_time(g.last)}" : 'Never played') +
-                     (g.name != g.folder ? "   (#{g.folder})" : ''), C_DIM]
+               else [g.last ? "Last played #{fmt_time(g.last)}" : 'Never played', C_DIM]
                end
-        text(b, 56, y + 30, W - 112, 24, info[0], info[1], 17)
+        sub = info[0]
+        sub += "    -    #{g.folder}" if !g.problem && !g.warning && g.name != g.folder
+        text(b, LIST_X + 24, y + 38, cw - 40, 22, sub, info[1], 16)
       end
-      if @games.size > VISIBLE
-        text(b, 0, LIST_Y + VISIBLE * ROW_H, W - 40, 22, "#{@sel + 1} / #{@games.size}", C_DIM, 17, 2)
+      if @games.size > VISIBLE # scroll bar
+        track = VISIBLE * (ROW_H + ROW_GAP) - ROW_GAP
+        bx = W - LIST_X + 2
+        b.fill_rect(bx, LIST_Y, 4, track, C_LINE)
+        th = [track * VISIBLE / @games.size, 24].max
+        ty = LIST_Y + (track - th) * @top / [@games.size - VISIBLE, 1].max
+        b.fill_rect(bx, ty, 4, th, C_ACCENT)
       end
     end
 
-    b.fill_rect(40, H - 52, W - 80, 2, C_DIM)
-    text(b, 40, H - 46, W - 80, 32, 'Cross: start     Circle: quit     Triangle: refresh     Left/Right: page',
-         C_DIM, 19, 1)
+    hints(b, [[:cross, 'Start'], [:circle, 'Quit'], [:triangle, 'Refresh'], [:dpad, 'Choose']], H - 40)
+    @dlg.bitmap.clear
+    draw_dialog(@dlg.bitmap) if @msg && @mode != :list
+  end
 
-    if @msg && @mode != :list
-      bw = 720
-      bh = 40 + @msg.size * 34
-      bx = (W - bw) / 2
-      by = (H - bh) / 2
-      b.fill_rect(bx - 2, by - 2, bw + 4, bh + 4, C_DIM)
-      b.fill_rect(bx, by, bw, bh, C_BG1)
-      @msg.each_with_index do |l, i|
-        text(b, bx + 20, by + 20 + i * 34, bw - 40, 32, l, i == 0 ? C_TEXT : C_DIM, i == 0 ? 24 : 20, 1)
-      end
+  def self.draw_dialog(b)
+    b.fill_rect(0, 0, W, H, Color.new(0, 0, 0, 120))
+    lines = @msg[:lines]
+    bw = 640
+    bh = 86 + lines.size * 34 + (@msg[:buttons].empty? ? 0 : 48)
+    bx = (W - bw) / 2
+    by = (H - bh) / 2
+    round_rect(b, bx + 4, by + 6, bw, bh, C_SHADOW, 14)
+    round_rect(b, bx, by, bw, bh, Color.new(30, 32, 56), 14)
+    round_rect(b, bx, by, bw, 6, C_ACCENT, 3)
+    text(b, bx + 24, by + 24, bw - 48, 36, @msg[:title], C_TEXT, 27, 1, true)
+    lines.each_with_index do |(l, c), i|
+      text(b, bx + 24, by + 70 + i * 34, bw - 48, 30, l, c, 21, 1)
     end
+    return if @msg[:buttons].empty?
+    saved = b.font.size
+    yy = by + bh - 44
+    b.font.size = 19
+    widths = @msg[:buttons].map { |_, l| 26 + b.text_size(l).width + 28 }
+    x = bx + (bw - widths.sum + 28) / 2
+    @msg[:buttons].each_with_index do |(kind, label), i|
+      glyph(b, kind, x + 10, yy + 12)
+      text(b, x + 26, yy, widths[i], 24, label, C_TEXT, 19)
+      x += widths[i]
+    end
+    b.font.size = saved
   end
 end
 

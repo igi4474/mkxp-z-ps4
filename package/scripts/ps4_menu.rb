@@ -11,6 +11,8 @@ module PS4Menu
 
   SCREENS = [['fit_smooth', 'Fit (smooth)'], ['fit_sharp', 'Fit (sharp)'],
              ['integer', 'Integer scale'], ['stretch', 'Stretch']]
+  FPS_POS = [['off', 'Off'], ['tl', 'Top left'], ['tr', 'Top right'], ['bl', 'Bottom left'],
+             ['br', 'Bottom right']]
   LAYOUTS = [['cross', 'Cross confirm, Circle cancel'], ['circle', 'Circle confirm, Cross cancel']]
   DEFAULTS = { 'screen' => 'fit_smooth', 'music' => '100', 'sound' => '100', 'fps' => 'off',
                'buttons' => 'cross' }
@@ -69,7 +71,8 @@ module PS4Menu
     else
       PS4.set_face_buttons(:C, :B, :A, :X)   # mkxp-z default
     end
-    fps_visible(@s['fps'] == 'on')
+    @s['fps'] = 'tl' if @s['fps'] == 'on'
+    fps_visible(@s['fps'] != 'off')
   rescue StandardError => e
     log("apply: #{e.class}: #{e.message}")
   end
@@ -84,11 +87,11 @@ module PS4Menu
   def self.fps_visible(on)
     if on && !@fps
       @fps = Sprite.new
-      @fps.bitmap = Bitmap.new(90, 22)
+      @fps.bitmap = Bitmap.new(104, 34)
       @fps.z = 0x7ffffff0
       @fps_frames = 0
       @fps_t = clock
-      fps_draw('-- FPS')
+      fps_draw('--')
     elsif !on && @fps
       @fps.bitmap.dispose
       @fps.dispose
@@ -98,22 +101,31 @@ module PS4Menu
 
   def self.clock() Process.clock_gettime(Process::CLOCK_MONOTONIC) end
 
-  def self.fps_draw(s)
+  def self.fps_draw(n)
     b = @fps.bitmap
     b.clear
-    b.fill_rect(0, 0, b.width, b.height, Color.new(0, 0, 0, 140))
+    b.fill_rect(2, 0, b.width - 4, b.height, Color.new(0, 0, 0, 200)) # rounded-ish dark plate
+    b.fill_rect(0, 2, b.width, b.height - 4, Color.new(0, 0, 0, 200))
+    b.font.bold = true
+    b.font.size = 24
+    v = n.to_i
+    b.font.color = v >= 55 || n == '--' ? Color.new(140, 255, 150) : v >= 30 ? Color.new(255, 220, 90) : Color.new(255, 110, 110)
+    b.draw_text(0, 0, 58, b.height, n.to_s, 2)
     b.font.size = 16
-    b.font.color = Color.new(255, 255, 255)
-    b.draw_text(0, 0, b.width - 6, b.height, s, 2)
+    b.font.color = Color.new(230, 230, 230)
+    b.draw_text(62, 2, 40, b.height, 'FPS', 0)
+    b.font.bold = false
   end
 
   def self.fps_tick
     return unless @fps
-    @fps.x = Graphics.width - @fps.bitmap.width
+    m = 6
+    @fps.x = %w[tl bl].include?(@s['fps']) ? m : Graphics.width - @fps.bitmap.width - m
+    @fps.y = %w[tl tr].include?(@s['fps']) ? m : Graphics.height - @fps.bitmap.height - m
     @fps_frames += 1
     t = clock
-    return if t - @fps_t < 1.0
-    fps_draw("#{(@fps_frames / (t - @fps_t)).round} FPS")
+    return if t - @fps_t < 0.5
+    fps_draw((@fps_frames / (t - @fps_t)).round)
     @fps_frames = 0
     @fps_t = t
   end
@@ -139,7 +151,7 @@ module PS4Menu
      [:screen, "Screen: #{(SCREENS.assoc(@s['screen']) || SCREENS[0])[1]}"],
      [:music, "Music volume: #{music}%"],
      [:sound, "Sound volume: #{sound}%"],
-     [:fps, "Show FPS: #{@s['fps'] == 'on' ? 'On' : 'Off'}"],
+     [:fps, "FPS counter: #{(FPS_POS.assoc(@s['fps']) || FPS_POS[0])[1]}"],
      [:list, 'Quit to game list'],
      [:quit, 'Quit mkxp-z']]
   end
@@ -206,7 +218,7 @@ module PS4Menu
     when :screen then @s['screen'] = cycle(SCREENS, @s['screen'], d)
     when :music then @s['music'] = [[music + d * 10, 0].max, 100].min.to_s
     when :sound then @s['sound'] = [[sound + d * 10, 0].max, 100].min.to_s
-    when :fps then @s['fps'] = @s['fps'] == 'on' ? 'off' : 'on'
+    when :fps then @s['fps'] = cycle(FPS_POS, @s['fps'], d)
     else return
     end
     apply
@@ -226,41 +238,112 @@ module PS4Menu
     draw
   end
 
+  # ---------------------------------------------------------------- drawing (same style as the picker)
+  C_PANEL  = Color.new(24, 26, 46, 240)
+  C_SHADOW = Color.new(0, 0, 0, 120)
+  C_ACCENT = Color.new(120, 160, 255)
+  C_SEL    = Color.new(90, 125, 230, 230)
+  C_TEXT   = Color.new(244, 244, 250)
+  C_DIM    = Color.new(165, 170, 192)
+  C_WARN   = Color.new(255, 196, 90)
+  C_QUIT   = Color.new(255, 170, 150)
+  GLYPH_C  = { cross: Color.new(120, 150, 255), circle: Color.new(255, 100, 110), dpad: Color.new(165, 170, 192),
+               pad: Color.new(165, 170, 192) }
+
+  def self.round_rect(b, x, y, w, h, color, r = 8)
+    b.fill_rect(x + r, y, w - 2 * r, h, color)
+    b.fill_rect(x, y + r, r, h - 2 * r, color)
+    b.fill_rect(x + w - r, y + r, r, h - 2 * r, color)
+    r.times do |i|
+      dy = r - i - 0.5
+      dx = (r - Math.sqrt([r * r - dy * dy, 0].max)).round
+      [y + i, y + h - 1 - i].each do |yy|
+        b.fill_rect(x + dx, yy, r - dx, 1, color)
+        b.fill_rect(x + w - r, yy, r - dx, 1, color)
+      end
+    end
+  end
+
+  def self.glyph(b, kind, cx, cy)
+    c = GLYPH_C[kind]
+    case kind
+    when :cross
+      (-5..5).each { |i| b.fill_rect(cx + i - 1, cy + i - 1, 3, 3, c); b.fill_rect(cx + i - 1, cy - i - 1, 3, 3, c) }
+    when :circle
+      (-7..7).each do |dy|
+        o = Math.sqrt(49 - dy * dy).round
+        n = dy.abs < 4 ? Math.sqrt(16 - dy * dy).round : -1
+        if n < 0 then b.fill_rect(cx - o, cy + dy, 2 * o + 1, 1, c)
+        else b.fill_rect(cx - o, cy + dy, o - n, 1, c); b.fill_rect(cx + n + 1, cy + dy, o - n, 1, c)
+        end
+      end
+    when :dpad
+      b.fill_rect(cx - 2, cy - 7, 5, 15, c); b.fill_rect(cx - 7, cy - 2, 15, 5, c)
+    when :pad # touchpad: rounded bar
+      round_rect(b, cx - 9, cy - 5, 19, 11, c, 3)
+    end
+  end
+
+  # one row of [[glyph, label], ...] centred in the panel
+  def self.hints(b, list, px, pw, y, color)
+    b.font.size = @fsize - 3
+    b.font.bold = false
+    widths = list.map { |g, l| (g ? 22 : 0) + b.text_size(l).width + 22 }
+    x = px + (pw - widths.sum + 22) / 2
+    list.each_with_index do |(g, l), i|
+      if g
+        glyph(b, g, x + 8, y + (@line - 6) / 2)
+        x += 22
+      end
+      b.font.color = color
+      b.draw_text(x, y, widths[i], @line - 6, l, 0)
+      x += widths[i] - (g ? 22 : 0)
+    end
+  end
+
   def self.draw
     b = @spr.bitmap
     b.clear
     w = b.width
     h = b.height
-    b.fill_rect(0, 0, w, h, Color.new(0, 0, 0, 150))
+    b.fill_rect(0, 0, w, h, Color.new(0, 0, 0, 140))
     list = items
-    pw = [w - 40, 440].min
-    ph = @line * (list.size + 3) + 24
+    pw = [w - 40, 460].min
+    ph = @line * (list.size + 3) + 30
     px = (w - pw) / 2
     py = [(h - ph) / 2, 4].max
-    b.fill_rect(px - 2, py - 2, pw + 4, ph + 4, Color.new(150, 160, 190))
-    b.fill_rect(px, py, pw, ph, Color.new(20, 24, 38, 245))
-    b.font.size = @fsize + 3
-    b.font.color = Color.new(255, 255, 255)
-    b.draw_text(px, py + 8, pw, @line, 'Paused', 1)
+    round_rect(b, px + 4, py + 6, pw, ph, C_SHADOW, 12)
+    round_rect(b, px, py, pw, ph, C_PANEL, 12)
+    round_rect(b, px, py, pw, 5, C_ACCENT, 2)
+    b.font.bold = true
+    b.font.size = @fsize + 4
+    b.font.color = C_TEXT
+    b.draw_text(px, py + 10, pw, @line, 'Paused', 1)
+    b.font.bold = false
     list.each_with_index do |(key, label), i|
-      y = py + 12 + @line * (i + 1)
-      b.fill_rect(px + 10, y, pw - 20, @line - 2, Color.new(70, 110, 200, 210)) if i == @idx
+      y = py + 16 + @line * (i + 1)
+      round_rect(b, px + 14, y, pw - 28, @line - 2, C_SEL, 6) if i == @idx
       b.font.size = @fsize
-      b.font.color = key == :quit || key == :list ? Color.new(255, 190, 170) : Color.new(240, 240, 245)
-      lbl = [:buttons, :screen, :music, :sound, :fps].include?(key) && i == @idx ? "< #{label} >" : label
+      b.font.color = key == :quit || key == :list ? C_QUIT : C_TEXT
+      lbl = [:buttons, :screen, :music, :sound, :fps].include?(key) && i == @idx ? "<   #{label}   >" : label
       b.draw_text(px + 20, y, pw - 40, @line - 2, lbl, 1)
     end
-    ok, back = @s['buttons'] == 'circle' ? %w[Circle Cross] : %w[Cross Circle]
-    foot = if @confirm
-             ["#{@confirm == :quit ? 'Quit mkxp-z' : 'Quit to the game list'}? Unsaved progress is lost.",
-              "#{ok}: yes     #{back}: no"]
-           elsif @error then [@error, '']
-           else ["#{ok}: select     Left/Right: change", "#{back} or touchpad: resume"]
-           end
-    b.font.size = @fsize - 3
-    b.font.color = @confirm || @error ? Color.new(255, 196, 90) : Color.new(170, 175, 190)
-    foot.each_with_index do |l, i|
-      b.draw_text(px + 10, py + ph - 2 * (@line - 6) - 8 + i * (@line - 6), pw - 20, @line - 6, l, 1)
+    ok, back = @s['buttons'] == 'circle' ? [:circle, :cross] : [:cross, :circle]
+    fy = py + ph - 2 * (@line - 6) - 10
+    b.fill_rect(px + 20, fy - 8, pw - 40, 1, Color.new(62, 66, 96, 240)) # opaque: fill_rect replaces pixels
+    if @confirm
+      b.font.size = @fsize - 3
+      b.font.color = C_WARN
+      b.draw_text(px + 10, fy, pw - 20, @line - 6,
+                  "#{@confirm == :quit ? 'Quit mkxp-z' : 'Quit to the game list'}? Unsaved progress is lost.", 1)
+      hints(b, [[ok, 'Yes'], [back, 'No']], px, pw, fy + @line - 6, C_TEXT)
+    elsif @error
+      b.font.size = @fsize - 3
+      b.font.color = C_WARN
+      b.draw_text(px + 10, fy, pw - 20, @line - 6, @error, 1)
+    else
+      hints(b, [[ok, 'Select'], [:dpad, 'Change']], px, pw, fy, C_DIM)
+      hints(b, [[back, 'Resume'], [:pad, 'Resume']], px, pw, fy + @line - 6, C_DIM)
     end
   end
 end

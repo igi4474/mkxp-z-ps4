@@ -34,6 +34,10 @@ rm -rf "$OUT" && mkdir -p "$OUT/sce_sys/about" "$OUT/sce_module"
 cp "$BUILD/eboot.bin" "$OUT/eboot.bin"
 cp -r "$HERE/package/scripts" "$OUT/scripts"
 cp -r "$HERE/package/picker" "$OUT/picker"
+# CJK-capable font for the picker (Japanese game titles): mkxp-z's own WenQuanYi Micro Hei
+# (Apache-2.0 / GPL-3.0 with font exception); mkxp-z loads fonts from <gameFolder>/Fonts/.
+mkdir -p "$OUT/picker/Fonts"
+cp "$SRC/mkxp-z/assets/wqymicrohei.ttf" "$OUT/picker/Fonts/"
 if [ "$FLAVOR" = dev ]; then
   cp "$HERE/package/mkxp.dev.json" "$OUT/mkxp.json"
   cp "$HERE"/package/dev-scripts/*.rb "$HERE/tools/private-mm-test.rb" "$OUT/scripts/"
