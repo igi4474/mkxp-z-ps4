@@ -108,3 +108,6 @@ button remapping. See `docs/PLAN-picker-menu.md`.
 - Toolchain: OpenOrbis, PacBrew, and the easyrpg-ps4 build scripts. LISA-Vita (Pinol0) as a
   console-port reference.
 - No Sony SDK files, firmware modules or game data are part of this repository.
+
+Licensed under **GPL-2.0-or-later** (see `LICENSE`), like mkxp-z. The `.pkg` links many
+third-party libraries under their own licences: see `THIRD_PARTY_NOTICES.md`.
