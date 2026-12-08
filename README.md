@@ -68,10 +68,10 @@ The Ruby side is `patches/ruby-3.1-ps4-0002-private-calls-to-method-missing.patc
 
 ## Known issues
 
-- Fixed, awaiting hardware confirmation: BigGame crafting crashed because upstream mkxp-z's Ruby
+- Fixed (confirmed on hardware 2026-12-08): BigGame crafting crashed because upstream mkxp-z's Ruby
   ignores `private`, so `obj.select(0)` reached `Kernel#select` instead of the game's
   `method_missing` (see `ps4PrivateCallsToMethodMissing` above).
-- BigGame crafting window: text garbled the first time it opens (fine after re-entering).
+- BigGame crafting window: text garbled once on first open (fine after re-entering; not seen again).
 - One-off use-after-free in Ruby's method cache seen once entering a battle.
 - Full GCs take ~1.6 s with a very large heap (rare freezes); first boot after a new build ~70 s.
 - Temporary diagnostic scripts/patches are still in the package (`ps4_visdiag.rb`, `ps4_hitch.rb`,

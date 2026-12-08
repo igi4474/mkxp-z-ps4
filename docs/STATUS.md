@@ -19,8 +19,10 @@ Last update: 2026-11-23 ~22:40 (end of session 5). Read this section first; NOTE
   ps4-src (~/ps4/src/ruby/pc-build/miniruby); with switch off = exact upstream TypeError.
   Upstream issue draft: docs/upstream/mkxp-z-issue-private-method-missing.md (NOT posted).
   Package Desktop\ps4-builds\session6\mkxp-z-s6-privatefix.pkg (22:37): preload = private-mm-test.rb
-  (TEMPORARY copy in package/scripts, "[pmm]" lines), postload visdiag kept. PENDING: hardware run.
+  (TEMPORARY copy in package/scripts, "[pmm]" lines), postload visdiag kept. CONFIRMED ON HARDWARE 22:42: [pmm] 15/15 PASS
+  on PS4, visdiag postload o.select -> method_missing, crafting works (user), no [fatal].
 - Before any release (user): test one XP game (ideally Pokemon Essentials), one VX, one more VX Ace.
+- Bug #3 (below) did NOT reappear on the 22:42 run (user: no garbled text). Seen once; keep an eye on it.
 - New bug #3: crafting window text garbled on FIRST open (missing/misplaced letters: "thesize" for
   Synthesize, "heave" for Leave, stray "y0n" where "20G" belongs, overlapping text); normal after
   re-entering. Likely bitmap/font/window-contents redraw issue. Not investigated yet.
