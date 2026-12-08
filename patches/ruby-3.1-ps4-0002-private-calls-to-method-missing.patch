@@ -1,0 +1,52 @@
+--- a/vm_insnhelper.c	2026-12-08 22:35:22.401322429 +0100
++++ b/vm_insnhelper.c	2026-12-08 22:35:22.402664556 +0100
+@@ -3711,6 +3711,34 @@
+     }
+ }
+ 
++/* mkxp-z PS4: mkxp-z disables private/protected checks (see call_anyway below). That breaks
++ * Ruby-1.9-era RGSS3 code that relies on obj.select(0) / obj.format(...) reaching the receiver's
++ * method_missing because Kernel#select etc. are private. When this is on (mkxp.json
++ * "ps4PrivateCallsToMethodMissing", default true), a call with an explicit receiver that would hit
++ * one of Ruby's OWN private methods (C-implemented or <internal:...>, owned by Kernel, Object or
++ * BasicObject) goes to method_missing if the receiver's class defines its own method_missing.
++ * Private methods defined by game scripts keep mkxp-z's loose behaviour. */
++int rb_mkxpz_private_calls_to_method_missing = 1;
++
++static int
++mkxpz_builtin_private_method_p(const rb_callable_method_entry_t *cme)
++{
++    const rb_method_definition_t *def = cme->def;
++    if (cme->owner != rb_mKernel && cme->owner != rb_cObject && cme->owner != rb_cBasicObject) return 0;
++    if (def->type == VM_METHOD_TYPE_ALIAS) def = def->body.alias.original_me->def;
++    switch (def->type) {
++      case VM_METHOD_TYPE_CFUNC:
++        return 1;
++      case VM_METHOD_TYPE_ISEQ: {
++        VALUE path = rb_iseq_path(def->body.iseq.iseqptr);
++        return RB_TYPE_P(path, T_STRING) && RSTRING_LEN(path) >= 10 &&
++               memcmp(RSTRING_PTR(path), "<internal:", 10) == 0;
++      }
++      default:
++        return 0;
++    }
++}
++
+ static inline VALUE
+ vm_call_method(rb_execution_context_t *ec, rb_control_frame_t *cfp, struct rb_calling_info *calling)
+ {
+@@ -3728,6 +3756,14 @@
+             return vm_call_method_each_type(ec, cfp, calling);
+ 
+ 	  case METHOD_VISI_PRIVATE:
++            if (rb_mkxpz_private_calls_to_method_missing &&
++                !(vm_ci_flag(ci) & VM_CALL_FCALL) &&
++                mkxpz_builtin_private_method_p(vm_cc_cme(cc)) &&
++                !rb_method_basic_definition_p(CLASS_OF(calling->recv), idMethodMissing)) {
++                /* no CC_SET_FASTPATH: the decision depends on the receiver's method_missing */
++                vm_cc_method_missing_reason_set(cc, MISSING_PRIVATE);
++                return vm_call_method_missing(ec, cfp, calling);
++            }
+         goto call_anyway;
+ 	    if (!(vm_ci_flag(ci) & VM_CALL_FCALL)) {
+ 		enum method_missing_reason stat = MISSING_PRIVATE;

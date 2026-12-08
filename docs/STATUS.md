@@ -12,6 +12,15 @@ Last update: 2026-11-23 ~22:40 (end of session 5). Read this section first; NOTE
 - Fix options: (A) stock Ruby visibility; (B, recommended) keep mkxp-z's relaxed rule but for a
   private method called with an explicit receiver whose class has its own method_missing, go to
   method_missing. Needs Ruby rebuild + PS4_RUBY_GEN bump (cache) -> new package.
+- DONE (option B, refined by the user): Ruby patch patches/ruby-3.1-ps4-0002 (only Ruby's own
+  private methods of Kernel/Object/BasicObject, C or <internal:>; receiver class has own
+  method_missing; explicit receiver), switch mkxp.json "ps4PrivateCallsToMethodMissing" (default true,
+  mkxp-z patch 0018), cache gen rbgen3. tools/private-mm-test.rb: 15/15 PASS on PC Ruby built from
+  ps4-src (~/ps4/src/ruby/pc-build/miniruby); with switch off = exact upstream TypeError.
+  Upstream issue draft: docs/upstream/mkxp-z-issue-private-method-missing.md (NOT posted).
+  Package Desktop\ps4-builds\session6\mkxp-z-s6-privatefix.pkg (22:37): preload = private-mm-test.rb
+  (TEMPORARY copy in package/scripts, "[pmm]" lines), postload visdiag kept. PENDING: hardware run.
+- Before any release (user): test one XP game (ideally Pokemon Essentials), one VX, one more VX Ace.
 - New bug #3: crafting window text garbled on FIRST open (missing/misplaced letters: "thesize" for
   Synthesize, "heave" for Leave, stray "y0n" where "20G" belongs, overlapping text); normal after
   re-entering. Likely bitmap/font/window-contents redraw issue. Not investigated yet.

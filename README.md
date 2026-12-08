@@ -54,11 +54,24 @@ Install the package, copy a game folder (the one with `Game.ini`, unpacked `Data
 `/data/mkxp-z/game` over FTP, and launch. A bytecode cache is written to `/data/mkxp-z/cache/`
 (safe to delete). Logs go to GoldHEN klog.
 
+### Configuration (`mkxp.json`)
+
+The package ships `/app0/mkxp.json`; a game's own `mkxp.json` in `/data/mkxp-z/<Game Title>/`
+overrides it per game. PS4-specific option:
+
+| Option | Default | Meaning |
+|---|---|---|
+| `ps4PrivateCallsToMethodMissing` | `true` | Upstream mkxp-z turns off Ruby's private/protected checks. With this on, a call with an explicit receiver (`obj.select(0)`) that would land in one of Ruby's **own** private methods (C-implemented or built-in methods of `Kernel`, `Object`, `BasicObject`: `select`, `puts`, `format`, `sleep`, ...) goes to the receiver's `method_missing` instead, but only if its class defines its own `method_missing`. That is what Ruby 1.9 (RGSS3) did, and games that forward calls through `method_missing` depend on it (BigGame crafting). Private methods that game scripts define keep mkxp-z's loose behaviour. Set it to `false` for upstream mkxp-z behaviour if a game breaks. |
+
+The Ruby side is `patches/ruby-3.1-ps4-0002-private-calls-to-method-missing.patch`; the test is
+`tools/private-mm-test.rb` (runs on PC Ruby built from the patched source, or as a preload script).
+
 ## Known issues
 
-- A crafting screen in BigGame fails deterministically: `obj.select(0)` reaches private
-  `Kernel#select` instead of the game's `method_missing` (works on desktop Ruby 3.1.3). Under
-  investigation, see `docs/STATUS.md`.
+- Fixed, awaiting hardware confirmation: BigGame crafting crashed because upstream mkxp-z's Ruby
+  ignores `private`, so `obj.select(0)` reached `Kernel#select` instead of the game's
+  `method_missing` (see `ps4PrivateCallsToMethodMissing` above).
+- BigGame crafting window: text garbled the first time it opens (fine after re-entering).
 - One-off use-after-free in Ruby's method cache seen once entering a battle.
 - Full GCs take ~1.6 s with a very large heap (rare freezes); first boot after a new build ~70 s.
 - Temporary diagnostic scripts/patches are still in the package (`ps4_visdiag.rb`, `ps4_hitch.rb`,
