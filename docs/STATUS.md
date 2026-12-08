@@ -2,6 +2,20 @@
 
 Last update: 2026-11-23 ~22:40 (end of session 5). Read this section first; NOTES.md has the fix log.
 
+## SESSION 6 (2026-12-08): crafting bug ROOT CAUSE FOUND
+- visdiag run (klog ~/ps4/logs/klog-game-s6.txt): even in PRELOAD a plain object with method_missing
+  gets Kernel#select/puts/format/sleep called via o.select(0) etc. -> private is ignored VM-wide.
+- Cause is UPSTREAM mkxp-z, not the PS4: subprojects/packagefiles/ruby-3.1-mkxp-z-patches.patch adds
+  "public/private methods are disabled in mkxp-z" (vm_insnhelper.c vm_call_method: `goto call_anyway`
+  for PRIVATE and PROTECTED; also vm_eval.c rb_method_call_status). Desktop mkxp-z would crash too.
+  BigGame relies on Ruby 1.9 semantics: obj.select(0) -> method_missing (Window_TitleSelectable forwards).
+- Fix options: (A) stock Ruby visibility; (B, recommended) keep mkxp-z's relaxed rule but for a
+  private method called with an explicit receiver whose class has its own method_missing, go to
+  method_missing. Needs Ruby rebuild + PS4_RUBY_GEN bump (cache) -> new package.
+- New bug #3: crafting window text garbled on FIRST open (missing/misplaced letters: "thesize" for
+  Synthesize, "heave" for Leave, stray "y0n" where "20G" belongs, overlapping text); normal after
+  re-entering. Likely bitmap/font/window-contents redraw issue. Not investigated yet.
+
 ## HANDOFF - where we are (session 5 end)
 **BigGame (VX Ace, huge: 316 scripts, 70 MB of script text, 109 MB DataEx) is
 PLAYABLE on the PS4**: title, maps, events, battles, sound, D-pad + stick movement. Boot ~50 s with the
